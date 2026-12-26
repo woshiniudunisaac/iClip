@@ -307,7 +307,7 @@ class UsageTelemetryRecorder:
                 cur_size = target.stat().st_size
                 if cur_size > self.max_bytes or (cur_size > 0 and cur_size + len(line_bytes) > self.max_bytes):
                     os.replace(target, rotated)
-            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0)
             fd = os.open(os.fspath(target), flags, 0o600)
             try:
                 with os.fdopen(fd, "ab") as handle:

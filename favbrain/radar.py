@@ -3360,6 +3360,7 @@ def _open_readonly_sqlite(source_path: str | Path) -> sqlite3.Connection:
         | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_CLOEXEC", 0)
         | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
     )
     fd = os.open(os.fspath(src_path), flags)
     try:

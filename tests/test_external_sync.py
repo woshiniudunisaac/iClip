@@ -861,7 +861,7 @@ class ExternalSyncEndToEndTests(unittest.TestCase):
             self.assertFalse((valid_dir / "mock_state.json").exists())
 
     def test_p0_1_owner_identity_generation_and_per_account_heads(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp).resolve()
             lib_dir = root / "p01-lib"
             conn_dir = root / "connectors"
@@ -885,119 +885,121 @@ class ExternalSyncEndToEndTests(unittest.TestCase):
             )
             storage = Storage(AppConfig(lib_dir))
             engine = SyncEngine(storage, connectors_dir=conn_dir, home=root, now_fn=lambda: now, local_now_fn=lambda: local_now, sleep_fn=lambda _s: None)
+            try:
+                # Missing account_id on auth source MUST be rejected with 0 writes.
+                with self.assertRaises(SyncGuardError) as missing_ctx:
+                    engine.sync_connector("mock-acct")
+                self.assertEqual(missing_ctx.exception.code, "account_unverified")
+                self.assertEqual(storage.count_items(), 0)
 
-            # Missing account_id on auth source MUST be rejected with 0 writes.
-            with self.assertRaises(SyncGuardError) as missing_ctx:
-                engine.sync_connector("mock-acct")
-            self.assertEqual(missing_ctx.exception.code, "account_unverified")
-            self.assertEqual(storage.count_items(), 0)
-
-            # Bind Account A and sync 1 item.
-            _write_state(
-                cdir,
-                {
-                    "account_id": "acct-A-secret",
-                    "pages_recent": {
-                        "first": {
-                            "items": [{"work_key": "a:1", "url": "https://example.org/a/1", "title": "Acct A item", "collected_at": ts}],
-                            "has_more": False,
-                        }
-                    },
-                    "pages_history": {
-                        "first": {
-                            "items": [{"work_key": "h:1", "url": "https://example.org/h/1", "title": "Hist A", "collected_at": ts - 40 * 86400}],
-                            "has_more": True,
-                            "next_cursor": "p2",
+                # Bind Account A and sync 1 item.
+                _write_state(
+                    cdir,
+                    {
+                        "account_id": "acct-A-secret",
+                        "pages_recent": {
+                            "first": {
+                                "items": [{"work_key": "a:1", "url": "https://example.org/a/1", "title": "Acct A item", "collected_at": ts}],
+                                "has_more": False,
+                            }
                         },
-                        "p2": {
-                            "items": [{"work_key": "h:2", "url": "https://example.org/h/2", "title": "Hist B", "collected_at": ts - 41 * 86400}],
-                            "has_more": False,
+                        "pages_history": {
+                            "first": {
+                                "items": [{"work_key": "h:1", "url": "https://example.org/h/1", "title": "Hist A", "collected_at": ts - 40 * 86400}],
+                                "has_more": True,
+                                "next_cursor": "p2",
+                            },
+                            "p2": {
+                                "items": [{"work_key": "h:2", "url": "https://example.org/h/2", "title": "Hist B", "collected_at": ts - 41 * 86400}],
+                                "has_more": False,
+                            },
                         },
                     },
-                },
-            )
-            res_a = engine.sync_connector("mock-acct")
-            self.assertEqual(res_a["added"], 1)
-            gen_before = storage.get_binding_generation("mock-acct")
+                )
+                res_a = engine.sync_connector("mock-acct")
+                self.assertEqual(res_a["added"], 1)
+                gen_before = storage.get_binding_generation("mock-acct")
 
-            # Mixed A/B account across preview_history pages MUST fail closed.
-            mixed_script = textwrap.dedent(
-                """\
-                import json, sys
-                req = json.loads(sys.stdin.readline())
-                cursor = (req.get("params") or {}).get("cursor")
-                if not cursor:
-                    print(json.dumps({"ok": True, "data": {"account_id": "acct-A-secret", "items": [{"work_key": "h:1", "url": "https://example.org/h/1", "title": "H1", "collected_at": 1762000000}], "has_more": True, "next_cursor": "p2"}}))
-                else:
-                    print(json.dumps({"ok": True, "data": {"account_id": "acct-B-secret", "items": [{"work_key": "h:2", "url": "https://example.org/h/2", "title": "H2", "collected_at": 1761900000}], "has_more": False}}))
-                """
-            )
-            saved_script = (cdir / "connector.py").read_text(encoding="utf-8")
-            (cdir / "connector.py").write_text(mixed_script, encoding="utf-8")
-            with self.assertRaises(SyncGuardError) as mix_ctx:
-                engine.preview_history("mock-acct", max_pages=2)
-            self.assertEqual(mix_ctx.exception.code, "account_changed")
-            (cdir / "connector.py").write_text(saved_script, encoding="utf-8")
+                # Mixed A/B account across preview_history pages MUST fail closed.
+                mixed_script = textwrap.dedent(
+                    """\
+                    import json, sys
+                    req = json.loads(sys.stdin.readline())
+                    cursor = (req.get("params") or {}).get("cursor")
+                    if not cursor:
+                        print(json.dumps({"ok": True, "data": {"account_id": "acct-A-secret", "items": [{"work_key": "h:1", "url": "https://example.org/h/1", "title": "H1", "collected_at": 1762000000}], "has_more": True, "next_cursor": "p2"}}))
+                    else:
+                        print(json.dumps({"ok": True, "data": {"account_id": "acct-B-secret", "items": [{"work_key": "h:2", "url": "https://example.org/h/2", "title": "H2", "collected_at": 1761900000}], "has_more": False}}))
+                    """
+                )
+                saved_script = (cdir / "connector.py").read_text(encoding="utf-8")
+                (cdir / "connector.py").write_text(mixed_script, encoding="utf-8")
+                with self.assertRaises(SyncGuardError) as mix_ctx:
+                    engine.preview_history("mock-acct", max_pages=2)
+                self.assertEqual(mix_ctx.exception.code, "account_changed")
+                (cdir / "connector.py").write_text(saved_script, encoding="utf-8")
 
-            # Create a valid preview token for Account A, then unbind -> generation increments & token invalidated.
-            prev_a = engine.preview_history("mock-acct", max_pages=1)
-            engine.unbind_owner("mock-acct")
-            gen_after = storage.get_binding_generation("mock-acct")
-            self.assertGreater(gen_after, gen_before)
-            with self.assertRaises(SyncGuardError) as exp_ctx:
-                engine.confirm_history("mock-acct", prev_a["preview_token"])
-            self.assertEqual(exp_ctx.exception.code, "preview_expired")
+                # Create a valid preview token for Account A, then unbind -> generation increments & token invalidated.
+                prev_a = engine.preview_history("mock-acct", max_pages=1)
+                engine.unbind_owner("mock-acct")
+                gen_after = storage.get_binding_generation("mock-acct")
+                self.assertGreater(gen_after, gen_before)
+                with self.assertRaises(SyncGuardError) as exp_ctx:
+                    engine.confirm_history("mock-acct", prev_a["preview_token"])
+                self.assertEqual(exp_ctx.exception.code, "preview_expired")
 
-            # Switching to Account B starts in initial mode with its own head while preserving library initial_added count.
-            _write_state(
-                cdir,
-                {
-                    "account_id": "acct-B-secret",
-                    "pages_recent": {
-                        "first": {
-                            "items": [{"work_key": "b:1", "url": "https://example.org/b/1", "title": "Acct B item", "collected_at": ts}],
-                            "has_more": False,
-                        }
+                # Switching to Account B starts in initial mode with its own head while preserving library initial_added count.
+                _write_state(
+                    cdir,
+                    {
+                        "account_id": "acct-B-secret",
+                        "pages_recent": {
+                            "first": {
+                                "items": [{"work_key": "b:1", "url": "https://example.org/b/1", "title": "Acct B item", "collected_at": ts}],
+                                "has_more": False,
+                            }
+                        },
                     },
-                },
-            )
-            res_b = engine.sync_connector("mock-acct")
-            self.assertEqual(res_b["mode"], "initial")
-            self.assertEqual(res_b["added"], 1)
-            self.assertEqual(storage.get_total_initial_added(), 2)
+                )
+                res_b = engine.sync_connector("mock-acct")
+                self.assertEqual(res_b["mode"], "initial")
+                self.assertEqual(res_b["added"], 1)
+                self.assertEqual(storage.get_total_initial_added(), 2)
 
-            # P0-1 fetch_detail on auth source: omitting account_id or switching account_id MUST fail closed & not enrich.
-            _write_state(
-                cdir,
-                {
-                    "account_id": "acct-B-secret",
-                    "omit_detail_account_id": True,
-                    "pages_incremental": {
-                        "first": {
-                            "items": [{"work_key": "b:2", "url": "https://example.org/b/2", "title": "Need Detail No ID", "collected_at": ts + 10, "needs_detail": True}],
-                            "has_more": False,
-                        }
+                # P0-1 fetch_detail on auth source: omitting account_id or switching account_id MUST fail closed & not enrich.
+                _write_state(
+                    cdir,
+                    {
+                        "account_id": "acct-B-secret",
+                        "omit_detail_account_id": True,
+                        "pages_incremental": {
+                            "first": {
+                                "items": [{"work_key": "b:2", "url": "https://example.org/b/2", "title": "Need Detail No ID", "collected_at": ts + 10, "needs_detail": True}],
+                                "has_more": False,
+                            }
+                        },
+                        "details": {"b:2": {"transcript_md": "不应被写入的未核验字幕"}},
                     },
-                    "details": {"b:2": {"transcript_md": "不应被写入的未核验字幕"}},
-                },
-            )
-            with self.assertRaises(SyncGuardError) as d_missing:
-                engine.sync_connector("mock-acct")
-            self.assertEqual(d_missing.exception.code, "account_unverified")
-            self.assertEqual(len(storage.list_items(query="不应被写入的未核验字幕")), 0)
+                )
+                with self.assertRaises(SyncGuardError) as d_missing:
+                    engine.sync_connector("mock-acct")
+                self.assertEqual(d_missing.exception.code, "account_unverified")
+                self.assertEqual(len(storage.list_items(query="不应被写入的未核验字幕")), 0)
 
-            _write_state(
-                cdir,
-                {
-                    "account_id": "acct-B-secret",
-                    "pages_incremental": {"first": {"items": [], "has_more": False}},
-                    "details": {"b:2": {"account_id": "acct-C-intruder", "transcript_md": "串号字幕绝不能写入"}},
-                },
-            )
-            with self.assertRaises(SyncGuardError) as d_switch:
-                engine.sync_connector("mock-acct")
-            self.assertEqual(d_switch.exception.code, "account_changed")
-            self.assertEqual(len(storage.list_items(query="串号字幕绝不能写入")), 0)
+                _write_state(
+                    cdir,
+                    {
+                        "account_id": "acct-B-secret",
+                        "pages_incremental": {"first": {"items": [], "has_more": False}},
+                        "details": {"b:2": {"account_id": "acct-C-intruder", "transcript_md": "串号字幕绝不能写入"}},
+                    },
+                )
+                with self.assertRaises(SyncGuardError) as d_switch:
+                    engine.sync_connector("mock-acct")
+                self.assertEqual(d_switch.exception.code, "account_changed")
+                self.assertEqual(len(storage.list_items(query="串号字幕绝不能写入")), 0)
+            finally:
+                engine.stop(timeout=2.0)
 
     def test_p0_3_cross_process_quota_and_cross_midnight_recheck(self) -> None:
         import concurrent.futures

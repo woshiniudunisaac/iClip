@@ -181,6 +181,8 @@ class TestAIPipeline(unittest.TestCase):
 
         update_ai_config(self.storage, {"enabled": False})
         hostile_env = {
+            "HOME": str(self.tmp_path),
+            "USERPROFILE": str(self.tmp_path),
             "OPENAI_API_KEY": "sk-ambient-openai",
             "ANTHROPIC_API_KEY": "sk-ambient-anthropic",
             "GEMINI_API_KEY": "gem-ambient-key",

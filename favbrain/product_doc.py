@@ -151,6 +151,7 @@ def _read_candidate(path: Path, *, index: bool = False) -> tuple[str, float] | N
             | getattr(os, "O_NOFOLLOW", 0)
             | getattr(os, "O_CLOEXEC", 0)
             | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0)
         )
         fd = os.open(os.fspath(checked), flags)
         try:

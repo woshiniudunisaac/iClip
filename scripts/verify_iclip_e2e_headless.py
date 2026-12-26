@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -245,21 +246,52 @@ class HeadlessCDP:
             "--disable-gpu",
             "--no-sandbox",
             "--disable-dev-shm-usage",
+            "--disable-extensions",
+            "--disable-sync",
+            "--mute-audio",
+            "--disable-crash-reporter",
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-background-networking",
+            "--remote-debugging-address=127.0.0.1",
             f"--window-size={self.width},{self.height}",
             "--remote-debugging-port=0",
             f"--user-data-dir={user_data}",
             "about:blank",
         ]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        deadline = time.time() + 15.0
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        stdout_lines: list[str] = []
+        stderr_lines: list[str] = []
+        ws_port_box: list[int] = []
+        ws_re = re.compile(r"DevTools listening on ws://(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)/")
+
+        def _drain_stream(stream: Any, bucket: list[str], *, check_ws: bool = False) -> None:
+            try:
+                for line in stream:
+                    bucket.append(line.rstrip("\r\n"))
+                    if len(bucket) > 200:
+                        del bucket[: len(bucket) - 200]
+                    if check_ws and not ws_port_box:
+                        m = ws_re.search(line)
+                        if m:
+                            ws_port_box.append(int(m.group(1)))
+            except Exception:
+                pass
+
+        if self.proc.stdout is not None:
+            threading.Thread(target=_drain_stream, args=(self.proc.stdout, stdout_lines), daemon=True).start()
+        if self.proc.stderr is not None:
+            threading.Thread(target=_drain_stream, args=(self.proc.stderr, stderr_lines), kwargs={"check_ws": True}, daemon=True).start()
+
+        deadline = time.time() + 30.0
         port = None
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                err = self.proc.stderr.read() if self.proc.stderr else ""
-                raise RuntimeError(f"Headless Chromium exited early ({self.proc.returncode}): {err}")
+                tail = "\n".join(stderr_lines[-25:])
+                raise RuntimeError(f"Headless Chromium exited early ({self.proc.returncode}) [{self.binary}]: {tail}")
+            if ws_port_box:
+                port = ws_port_box[0]
+                break
             if port_file.is_file():
                 lines = port_file.read_text(encoding="utf-8", errors="replace").splitlines()
                 if lines and lines[0].strip().isdigit():
@@ -267,7 +299,8 @@ class HeadlessCDP:
                     break
             time.sleep(0.1)
         if not port:
-            raise RuntimeError("Timed out waiting for DevToolsActivePort")
+            tail = "\n".join(stderr_lines[-25:])
+            raise RuntimeError(f"Timed out waiting for DevToolsActivePort [{self.binary}]: {tail}")
         _, _, targets = http_json(f"http://127.0.0.1:{port}/json/list", timeout=5.0)
         ws_url = None
         for t in targets:

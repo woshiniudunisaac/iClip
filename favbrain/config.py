@@ -161,7 +161,7 @@ def resolve_extra_asset_dirs(*, home: Path | None = None) -> list[Path]:
     if cfg_path is not None:
         try:
             safe_cfg = validate_no_symlink_chain(cfg_path, require_regular_file=True)
-            o_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            o_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
             fd = os.open(os.fspath(safe_cfg), o_flags)
             try:
                 st = os.fstat(fd)

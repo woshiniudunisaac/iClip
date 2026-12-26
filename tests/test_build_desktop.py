@@ -188,13 +188,14 @@ class BuildDesktopSingleEntryTests(unittest.TestCase):
             self.assertFalse(build_dir.exists())
 
             # LaunchServices unregistered dist/temp/non-canonical /Applications and re-registered target.
-            unreg_targets = [cmd[2] for cmd in calls if cmd[0] == "/mock/lsregister" and cmd[1] == "-u"]
+            mock_lsreg = str(Path("/mock/lsregister"))
+            unreg_targets = [cmd[2] for cmd in calls if cmd[0] == mock_lsreg and cmd[1] == "-u"]
             self.assertIn(str(built_app), unreg_targets)
             self.assertIn(str(work_dir), unreg_targets)
             self.assertIn(str(build_dir), unreg_targets)
             self.assertIn(str(Path("/Applications") / f"{APP_NAME}.app"), unreg_targets)
             self.assertNotIn(str(install_target), unreg_targets)
-            self.assertIn(["/mock/lsregister", "-f", str(install_target)], calls)
+            self.assertIn([mock_lsreg, "-f", str(install_target)], calls)
             ls_info = result["launch_services"]
             assert isinstance(ls_info, dict)
             self.assertTrue(ls_info["verified_single_entry"])
@@ -239,8 +240,9 @@ class BuildDesktopSingleEntryTests(unittest.TestCase):
             self.assertTrue(work_dir.is_dir())
             self.assertTrue(Path(str(result["backup_archive"])).is_file())
             self.assertIn("new-debug", (install_target / "Contents" / "Info.plist").read_text(encoding="utf-8"))
-            self.assertIn(["/mock/lsregister", "-u", str(built_app)], calls)
-            self.assertIn(["/mock/lsregister", "-f", str(install_target)], calls)
+            mock_lsreg = str(Path("/mock/lsregister"))
+            self.assertIn([mock_lsreg, "-u", str(built_app)], calls)
+            self.assertIn([mock_lsreg, "-f", str(install_target)], calls)
 
     def test_cleanup_launch_services_entries_bidirectional_canonical_and_ghost_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -311,8 +313,9 @@ class BuildDesktopSingleEntryTests(unittest.TestCase):
                 lsregister_bin=Path("/mock/lsregister"),
                 runner=run3,
             )
+            mock_lsreg = str(Path("/mock/lsregister"))
             self.assertEqual(res3["discovered_stale"], [str(ghost_app)])
-            self.assertIn(["/mock/lsregister", "-u", str(ghost_app)], calls3)
+            self.assertIn([mock_lsreg, "-u", str(ghost_app)], calls3)
             self.assertTrue(res3["verified_single_entry"])
             self.assertEqual(res3["stale_paths"], [])
 
@@ -806,9 +809,10 @@ class BuildDesktopSingleEntryTests(unittest.TestCase):
                 )
 
             self.assertEqual(sign_calls[0], ["security", "-i"])
+            escaped_kc = str(kc_path).replace("\\", "\\\\")
             self.assertEqual(
                 sign_inputs[0],
-                f'unlock-keychain -p "{synthetic_pw}" -- "{kc_path}"\n',
+                f'unlock-keychain -p "{synthetic_pw}" -- "{escaped_kc}"\n',
             )
             manifest_text = (dist_dir / "BUILD-MANIFEST.json").read_text(encoding="utf-8")
             self.assertNotIn(synthetic_sha1, manifest_text)

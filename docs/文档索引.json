@@ -23,7 +23,7 @@
       "favbrain/storage.py:5286 · Storage.list_creator_works",
       "favbrain/radar.py:1469 · get_radar_creator_profile",
       "favbrain/radar.py:1160 · _compute_creator_video_metrics",
-      "favbrain/radar.py:4698 · backfill_radar_creators_from_sqlite"
+      "favbrain/radar.py:4699 · backfill_radar_creators_from_sqlite"
     ],
     "F-04": [
       "favbrain/web/app.js:8532 · openRadarVideoDetail",
@@ -45,8 +45,8 @@
       "favbrain/item_chat.py:1083 · append_radar_message_to_note",
       "favbrain/item_chat.py:744 · get_radar_chats_payload",
       "favbrain/item_chat.py:1131 · list_recent_chat_sessions",
-      "favbrain/radar.py:4430 · update_radar_video_note",
-      "favbrain/radar.py:4476 · update_radar_video_fields",
+      "favbrain/radar.py:4431 · update_radar_video_note",
+      "favbrain/radar.py:4477 · update_radar_video_fields",
       "favbrain/storage.py:2265 · Storage.update_item_user_fields"
     ],
     "F-06": [
@@ -56,10 +56,10 @@
       "favbrain/radar.py:1685 · list_radar_videos",
       "favbrain/radar.py:2182 · list_radar_deconstructions",
       "favbrain/radar.py:2252 · list_radar_references",
-      "favbrain/radar.py:4328 · refresh_public_radar",
+      "favbrain/radar.py:4329 · refresh_public_radar",
       "favbrain/radar.py:3162 · import_radar_payload",
-      "favbrain/radar.py:3745 · migrate_radar_history",
-      "favbrain/radar.py:4511 · clip_radar_video_to_favorites",
+      "favbrain/radar.py:3746 · migrate_radar_history",
+      "favbrain/radar.py:4512 · clip_radar_video_to_favorites",
       "favbrain/search.py:582 · unified_search"
     ],
     "F-07": [
@@ -89,7 +89,7 @@
       "favbrain/sync_engine.py:1679 · SyncEngine.try_recover_paused_auth",
       "favbrain/sync_engine.py:1807 · SyncEngine.recover_paused_auth_sources",
       "favbrain/sync_engine.py:130 · _try_cross_process_lock",
-      "favbrain/connectors.py:1074 · run_connector_action",
+      "favbrain/connectors.py:1076 · run_connector_action",
       "favbrain/builtin_connectors/__init__.py:226 · run_builtin_connector",
       "favbrain/sync_engine.py:2967 · SyncEngine.confirm_history",
       "favbrain/sync_engine.py:3183 · SyncEngine.confirm_single_detail",
@@ -128,7 +128,7 @@
       "favbrain/web/app.js:11881 · setupProductDoc",
       "favbrain/web/app.js:11856 · openProductDocReader",
       "favbrain/server.py:513 · create_server",
-      "favbrain/product_doc.py:271 · load_product_doc",
+      "favbrain/product_doc.py:272 · load_product_doc",
       "favbrain/product_doc.py:80 · parse_product_doc_sections",
       "favbrain/web/app.js:11450 · renderProductDocMarkdown",
       "favbrain/web/app.js:11373 · highlightDomTextNodes"
@@ -379,7 +379,7 @@
     "scripts/build_doc_index.py:477 · compile_index": "生成并校验本索引",
     "scripts/wheel_docs.py:10 · BuildPy": "将固定文档资源装入 wheel",
     "scripts/generate_iclip_icon.py:150 · build_icns": "生成桌面图标",
-    "scripts/verify_iclip_e2e_headless.py:761 · SuiteRunner": "隔离库与桌面包离屏验收",
+    "scripts/verify_iclip_e2e_headless.py:794 · SuiteRunner": "隔离库与桌面包离屏验收",
     "scripts/verify_iclip_sandbox.py:1464 · main": "专用隔离环境验收"
   },
   "omitted": [

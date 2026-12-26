@@ -1822,17 +1822,6 @@ def ensure_video_keyframes(
             "reason": "read_only",
         }
 
-    if not _find_cli_binary("ffmpeg", home=home):
-        return {
-            "ok": False,
-            "skipped": False,
-            "reused": False,
-            "extracted": False,
-            "keyframes_grid": existing_grid.name if existing_grid else "",
-            "keyframes_frames": [],
-            "reason": "ffmpeg not found",
-        }
-
     platform = str(item.get("platform") or "").strip().lower()
     url = str(item.get("url") or "").strip()
     archive_dir = storage.config.data_dir / "archive"
@@ -1860,6 +1849,17 @@ def ensure_video_keyframes(
                 "keyframes_frames": [],
                 "reason": "long_podcast_skip_remote_keyframe_download",
             }
+
+    if not _find_cli_binary("ffmpeg", home=home):
+        return {
+            "ok": False,
+            "skipped": False,
+            "reused": False,
+            "extracted": False,
+            "keyframes_grid": existing_grid.name if existing_grid else "",
+            "keyframes_frames": [],
+            "reason": "ffmpeg not found",
+        }
 
     try:
         with tempfile.TemporaryDirectory(prefix="iclip_kf_backfill_", ignore_cleanup_errors=True) as tmp:

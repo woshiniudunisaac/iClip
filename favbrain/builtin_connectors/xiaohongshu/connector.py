@@ -748,6 +748,8 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any]:
         return _respond(False, code="INVALID_REQUEST", message="Request must be a JSON object.", retryable=False)
     try:
         action = str(req.get("action") or "")
+        if action not in ("health", "auth_start", "auth_poll", "list_favorites", "fetch_detail"):
+            return _respond(False, code="UNKNOWN_ACTION", message=f"Unsupported action: {action}", retryable=False)
         params = req.get("params") if isinstance(req.get("params"), dict) else {}
         settings = req.get("settings") if isinstance(req.get("settings"), dict) else {}
         port = settings.get("endpoint_port", 18060)

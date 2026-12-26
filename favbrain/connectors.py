@@ -858,6 +858,8 @@ def _build_sanitized_env(spec: ConnectorSpec) -> dict[str, str]:
             base_parts.extend(["/opt/homebrew/bin", "/usr/local/bin"])
         base_parts.extend(["/usr/bin", "/bin"])
     env["PATH"] = os.pathsep.join(base_parts)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     env["ICLIP_CONNECTOR_ID"] = spec.id
     env["ICLIP_CONNECTOR_DIR"] = str(spec.directory)
     return env

@@ -185,7 +185,7 @@ def _read_cross_feed_asset(
     for raw_extra in extra_dirs:
         roots.append((Path(raw_extra).expanduser(), True))
 
-    o_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    o_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     expected_rel = Path(*segs)
     for root_cand, check_chain in roots:
         try:

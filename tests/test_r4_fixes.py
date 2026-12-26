@@ -129,15 +129,24 @@ class R4TargetedZeroWindowTests(unittest.TestCase):
 
         # Call-count check 4: default outer_verifier.main() without --isolated-gui-session makes 0 subprocess calls and returns non-zero
         buf = io.StringIO()
-        with patch("subprocess.run") as mock_run, patch("subprocess.Popen") as mock_popen, contextlib.redirect_stdout(buf):
+        err_buf = io.StringIO()
+        with (
+            patch("subprocess.run") as mock_run,
+            patch("subprocess.Popen") as mock_popen,
+            contextlib.redirect_stdout(buf),
+            contextlib.redirect_stderr(err_buf),
+        ):
             rc_outer = outer_verifier.main(["--app", "dist/iClip.app"])
         self.assertEqual(rc_outer, 2)
         self.assertEqual(mock_run.call_count, 0)
         self.assertEqual(mock_popen.call_count, 0)
-        outer_rep = json.loads(buf.getvalue())
-        self.assertIs(outer_rep["ok"], False)
-        self.assertIs(outer_rep["gui_e2e_verified"], False)
-        self.assertEqual(outer_rep["stage"], "gui_session_required")
+        if sys.platform == "darwin":
+            outer_rep = json.loads(buf.getvalue())
+            self.assertIs(outer_rep["ok"], False)
+            self.assertIs(outer_rep["gui_e2e_verified"], False)
+            self.assertEqual(outer_rep["stage"], "gui_session_required")
+        else:
+            self.assertIn("macOS-only", err_buf.getvalue())
 
         # Static check 2: scripts/verify_iclip_sandbox.py must NOT probe real /Users or execute /usr/bin/open
         verifier_path = Path(mac_window.__file__).parents[1] / "scripts" / "verify_iclip_sandbox.py"
