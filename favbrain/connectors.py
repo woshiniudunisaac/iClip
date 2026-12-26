@@ -1115,7 +1115,7 @@ def run_connector_action(
         )
 
     if spec.interpreter == "python3":
-        argv = [find_python_interpreter(), "-I", "-B", str(spec.entrypoint), *spec.args]
+        argv = [find_python_interpreter(), "-I", "-B", "-X", "utf8", str(spec.entrypoint), *spec.args]
     else:
         argv = [str(spec.entrypoint), *spec.args]
 
