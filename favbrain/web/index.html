@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="iClip">
+  <meta name="iclip-base-path" content="">
+  <meta name="referrer" content="no-referrer">
+  <title>ClipBrain (formerly FavBrain)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a href="#search-input" class="skip" data-i18n="search"></a>
+  <button id="shade" hidden aria-label="Close menu"></button>
+  <aside id="sidebar">
+    <div class="brand">
+      <div id="brand-copy"><span id="brand-name">iClip</span><small id="brand-sub">by Isaac</small></div>
+      <button class="icon mobile" id="hide-sidebar" data-icon="close" data-label="close"></button>
+    </div>
+    <nav id="navigation">
+      <div id="primary-modules" class="sidebar-modules" role="group" data-label="modules"></div>
+      <hr id="sidebar-divider" class="sidebar-divider">
+      <div id="sidebar-context" class="sidebar-context">
+        <h2 id="subnav-heading"></h2>
+        <div id="views"></div>
+        <h2 id="platforms-heading" data-i18n="platforms"></h2>
+        <div id="platforms" data-scope="library">
+          <button type="button" data-platform="all"></button>
+          <button type="button" data-platform="douyin"></button>
+          <button type="button" data-platform="xiaohongshu"></button>
+          <button type="button" data-platform="bilibili"></button>
+          <button type="button" data-platform="youtube"></button>
+          <button type="button" data-platform="x"></button>
+          <button type="button" data-platform="github"></button>
+          <button type="button" data-platform="podcast"></button>
+          <button type="button" data-platform="web"></button>
+        </div>
+      </div>
+    </nav>
+    <footer>
+      <button id="docs-btn" aria-haspopup="dialog" aria-controls="product-doc-dialog" aria-keyshortcuts="F1">
+        <i data-icon="book"></i><span data-i18n="pdoc.nav">文档</span>
+      </button>
+      <button id="settings-btn" aria-haspopup="dialog" aria-controls="settings-dialog">
+        <i data-icon="filter"></i><span data-i18n="settings"></span><span id="sync-dot" class="sync-dot" hidden></span>
+      </button>
+    </footer>
+    <div id="resizer-sidebar" class="pane-resizer is-col is-edge-right" role="separator" aria-orientation="vertical" tabindex="0" data-resize-pane="sidebar" data-label="resize.tip"></div>
+  </aside>
+  <main id="main">
+    <header class="toolbar">
+      <button id="show-sidebar" class="icon mobile" data-icon="menu" data-label="menu" aria-controls="sidebar" aria-expanded="false"></button>
+      <div class="search-shell" id="global-search-shell">
+        <label class="search"><i data-icon="search"></i><input id="search-input" type="search" data-placeholder="search" data-label="search" autocomplete="off" aria-autocomplete="list" aria-controls="global-search-panel" aria-expanded="false"><button type="button" id="search-clear-btn" class="search-clear-btn" hidden data-label="pdoc.clear">×</button><kbd>/</kbd></label>
+        <div id="global-search-panel" class="global-search-panel" role="region" aria-label="Search results" hidden></div>
+      </div>
+      <button id="queue-btn" class="status queue-pill is-idle" type="button" data-label="queue" aria-haspopup="dialog" aria-controls="queue-dialog" aria-expanded="false">
+        <span class="queue-pill-dot" aria-hidden="true"></span>
+        <span id="queue-btn-text" class="queue-pill-text"></span>
+        <span id="queue-btn-fail" class="queue-pill-fail" hidden></span>
+      </button>
+      <button id="lang-toggle-btn" class="language" title="Switch language / 切换语言">中文</button>
+      <button id="add-btn" class="btn primary" data-label="add" aria-keyshortcuts="Meta+n Control+n"><i data-icon="plus"></i><span data-i18n="add"></span></button>
+    </header>
+    <section class="library">
+      <div class="bar">
+        <div class="heading-wrap">
+          <div class="heading"><h1 id="heading"></h1><span id="count" aria-live="polite"></span></div>
+          <div id="platform-browse-toggle" class="segmented-toggle" role="group" data-label="platformBrowse" hidden>
+            <button type="button" data-browse-mode="items" aria-pressed="true" data-i18n="all"></button>
+            <button type="button" data-browse-mode="folders" aria-pressed="false" data-i18n="browseByFolder"></button>
+          </div>
+        </div>
+        <div class="bar-utilities">
+          <button type="button" class="btn" id="new-folder-view-btn" hidden><i data-icon="plus"></i><span data-i18n="newFolder"></span></button>
+          <button type="button" class="btn" id="mark-scope-read-btn" hidden></button>
+          <button type="button" class="btn" id="select-mode-btn" aria-pressed="false"><i data-icon="check"></i><span data-i18n="batch.select"></span></button>
+          <button class="btn danger" id="empty-trash" hidden data-i18n="emptyTrash"></button>
+        </div>
+      </div>
+      <div class="subbar">
+        <div id="stats-strip" class="stats-strip" aria-live="polite"></div>
+        <div class="filters">
+          <label class="filter" id="folder-filter-label"><i data-icon="folder"></i><select id="folder-filter" data-label="filterFolder">
+            <option value="all" data-i18n="classifiedAll"></option>
+            <option value="no" data-i18n="classifiedNo"></option>
+            <option value="yes" data-i18n="classifiedYes"></option>
+          </select></label>
+          <label class="filter" id="teardown-filter-label" hidden><i data-icon="flame"></i><select id="teardown-filter" data-label="filterTeardown">
+            <option value="all" data-i18n="teardownAll"></option>
+            <option value="yes" data-i18n="teardownYes"></option>
+            <option value="no" data-i18n="teardownNo"></option>
+          </select></label>
+          <label class="filter" id="stage-label"><i data-icon="filter"></i><select id="stage" data-label="stage">
+            <option value="" data-i18n="stage"></option><option value="link" data-i18n="link"></option>
+            <option value="source" data-i18n="source"></option><option value="analysis" data-i18n="analysis"></option>
+            <option value="skill" data-i18n="skill" hidden disabled></option>
+          </select></label>
+          <label class="filter" id="sort-label"><i data-icon="sort"></i><select id="sort" data-label="sort">
+            <option value="newest" data-i18n="newest"></option>
+            <option value="unread_first" data-i18n="unreadFirst"></option>
+            <option value="oldest" data-i18n="oldest"></option>
+            <option value="updated" data-i18n="updated"></option>
+            <option value="title" data-i18n="title"></option>
+          </select></label>
+        </div>
+      </div>
+      <div id="folder-breadcrumb" class="folder-breadcrumb" hidden>
+        <button type="button" id="back-to-folders" class="btn-link"><i data-icon="prev"></i><span id="back-to-folders-label" data-i18n="backFolders"></span></button>
+        <span class="crumb-sep">/</span>
+        <strong id="crumb-name"></strong>
+        <span id="crumb-meta" class="muted"></span>
+      </div>
+      <div id="selection" hidden></div>
+      <div id="batch-bar" class="batch-bar" hidden role="region" aria-label="Batch actions">
+        <div class="batch-info">
+          <strong id="batch-count"></strong>
+          <button type="button" class="btn-link" id="batch-select-page" data-i18n="batch.selectPage"></button>
+          <button type="button" class="btn-link" id="batch-clear" data-i18n="batch.clear"></button>
+          <span id="batch-status" class="batch-status" role="status"></span>
+        </div>
+        <div class="batch-actions">
+          <button type="button" class="btn primary" id="batch-classify-btn"><i data-icon="sparkle"></i><span data-i18n="batch.classify"></span></button>
+          <button type="button" class="btn" id="batch-teardown-btn" hidden><i data-icon="flame"></i><span data-i18n="batch.teardown"></span></button>
+          <button type="button" class="btn" id="batch-move-btn"><i data-icon="folder"></i><span data-i18n="batch.move"></span></button>
+          <button type="button" class="btn" id="batch-read-btn"><i data-icon="read"></i><span data-i18n="batch.read"></span></button>
+          <button type="button" class="btn danger" id="batch-remove-btn"><i data-icon="trash"></i><span data-i18n="batch.remove"></span></button>
+        </div>
+      </div>
+      <div id="creator-home" class="pf-creator-home" hidden></div>
+      <div id="x-type-bar" class="x-type-bar" role="group" data-label="xType.filter" hidden></div>
+      <section id="layers-board" class="layers-board" aria-label="Knowledge layers" hidden></section>
+      <section id="chats-view" class="chats-view" aria-label="Chat history" hidden></section>
+      <section id="radar-view" class="radar-view" aria-label="Viral radar" hidden></section>
+      <div id="item-grid"></div>
+      <section class="empty" id="empty" hidden>
+        <div class="paper-stack" aria-hidden="true"><i data-icon="bookmark"></i></div>
+        <h2 id="empty-title"></h2>
+        <p id="empty-hint"></p>
+        <div class="empty-actions">
+          <button id="empty-action" class="btn"></button>
+        </div>
+      </section>
+      <div class="pages" id="pages" hidden>
+        <button id="prev" class="icon" data-label="prev" data-icon="prev"></button>
+        <span id="page-info"></span>
+        <button id="next" class="icon" data-label="next" data-icon="next"></button>
+      </div>
+    </section>
+  </main>
+  <dialog id="detail-modal" aria-labelledby="modal-title">
+    <div id="resizer-drawer-left" class="pane-resizer is-col is-drawer-edge is-drawer-left" role="separator" aria-orientation="vertical" tabindex="0" data-resize-pane="drawer-left" data-label="resize.tip"></div>
+    <div id="resizer-drawer-right" class="pane-resizer is-col is-drawer-edge is-drawer-right" role="separator" aria-orientation="vertical" tabindex="0" data-resize-pane="drawer-right" data-label="resize.tip"></div>
+    <div class="reader">
+      <header class="reader-toolbar">
+        <button id="modal-close-btn" class="icon" data-icon="close" data-label="close" autofocus></button>
+        <div id="modal-tabs">
+          <button data-tab="structured" data-i18n="tabStructured"></button>
+          <button data-tab="teardown" data-i18n="viralTeardown" hidden></button>
+          <button data-tab="storyboard" data-i18n="tabStoryboard" hidden></button>
+          <button data-tab="creator30d" data-i18n="tabCreator30d"></button>
+        </div>
+        <div id="reader-radar-bar" class="reader-radar-bar" hidden></div>
+        <button type="button" id="reader-expand-btn" class="icon reader-expand-btn" aria-pressed="false"></button>
+        <button type="button" id="reader-more" class="icon" data-icon="more" data-label="sync.more" aria-expanded="false" aria-controls="reader-menu"></button>
+        <div id="reader-menu" hidden>
+          <div class="reader-zoom-controls" role="group" data-label="reader.fontSize">
+            <button type="button" id="reader-zoom-out" class="icon reader-tool-btn" title="A- (⌘-)" aria-label="A-">A-</button>
+            <button type="button" id="reader-zoom-reset" class="reader-zoom-readout" title="100% (⌘0)" aria-label="100%">100%</button>
+            <button type="button" id="reader-zoom-in" class="icon reader-tool-btn" title="A+ (⌘+)" aria-label="A+">A+</button>
+          </div>
+          <a id="reader-open" target="_blank" rel="noopener noreferrer" data-i18n="open"></a>
+          <button id="copy-url" data-i18n="copyLink"></button>
+          <button id="copy-quote-btn" data-i18n="copyQuote"></button>
+          <button id="modal-read-btn"></button>
+          <hr>
+          <div id="reader-processing"></div>
+          <button data-tab="skill" hidden>SKILL.md</button>
+          <hr>
+          <button data-archive="filing" data-i18n="reader.filing"></button>
+          <button data-archive="source" data-i18n="reader.source"></button>
+          <button data-archive="tools" data-i18n="reader.tools"></button>
+          <button type="button" id="reader-classify-btn" class="btn"><i data-icon="sparkle"></i><span data-i18n="ai.classifyBtn"></span></button>
+          <button type="button" id="reader-teardown-btn" class="btn primary" hidden><i data-icon="flame"></i><span data-i18n="ai.teardownBtn"></span></button>
+          <button type="button" id="reader-unfav-btn" class="btn danger"><i data-icon="bookmarkOff"></i><span data-i18n="unfavorite"></span></button>
+          <button id="remove" class="danger"></button>
+        </div>
+      </header>
+      <div class="reading">
+        <div class="left">
+          <div id="quote-bar" class="quote-bar" hidden>
+            <div class="quote-bar-copy">
+              <strong id="quote-bar-label"></strong>
+              <p id="quote-bar-text"></p>
+            </div>
+            <button id="quote-bar-copy-btn" class="btn primary" data-i18n="copyQuote"></button>
+          </div>
+          <article id="modal-body" tabindex="0">
+            <div class="reader-head-copy">
+              <h2 id="modal-title"></h2>
+              <div class="reader-byline">
+                <div id="modal-meta"></div>
+                <div id="modal-metrics" class="pf-metrics pf-metrics-detail" hidden></div>
+                <button id="reader-folder" data-archive="filing"></button>
+              </div>
+              <div id="reader-radar-strip" class="reader-radar-strip" hidden></div>
+            </div>
+            <div id="reader-content"></div>
+          </article>
+        </div>
+        <div id="resizer-reader-split" class="pane-resizer is-col is-grid-col" role="separator" aria-orientation="vertical" tabindex="0" data-resize-pane="reader-right" data-label="resize.tip"></div>
+        <section class="right">
+          <div id="reader-panes">
+            <button data-pane="read" aria-controls="modal-body"><i data-icon="library"></i><span data-i18n="reader.read"></span></button>
+            <button data-pane="chat" aria-controls="note-chat-panel"><i data-icon="comment"></i><span class="desktop-chat" data-i18n="chat.title"></span><span class="mobile-chat" data-i18n="reader.ask"></span></button>
+            <button data-pane="note" aria-controls="note-panel"><i data-icon="pen"></i><span data-i18n="reader.notes"></span><small id="note-count"></small></button>
+          </div>
+          <section id="reader-radar-cta" class="reader-radar-cta" hidden></section>
+          <section id="note-chat-panel" class="note-chat-panel" aria-label="AI Chat">
+            <div class="note-chat-session-bar">
+              <button type="button" id="chat-model-badge" class="note-chat-model-badge"></button>
+              <select id="chat-session-select" data-label="chat.sessions"></select>
+              <button type="button" id="chat-new-btn" class="icon small-icon" data-label="chat.newSession" data-icon="plus"></button>
+              <button type="button" id="chat-rename-btn" class="icon small-icon" data-icon="pen" data-label="chat.rename"></button>
+              <button type="button" id="chat-delete-btn" class="icon small-icon danger" data-icon="trash" data-label="chat.delete"></button>
+            </div>
+            <form id="chat-rename-form" class="note-chat-rename-form" hidden>
+              <input id="chat-rename-input" type="text" maxlength="80" data-placeholder="chat.renamePlaceholder" required>
+              <button type="submit" class="btn small primary" data-i18n="save"></button>
+              <button type="button" id="chat-rename-cancel" class="btn small" data-i18n="cancel"></button>
+            </form>
+            <div id="chat-cli-banner" class="note-chat-cli-banner" hidden>
+              <p id="chat-cli-banner-text" data-i18n="chat.cliUnconfiguredHint"></p>
+              <div class="note-chat-cli-actions">
+                <button type="button" id="chat-open-ai-settings" class="btn small primary" data-i18n="chat.openSettings"></button>
+                <button type="button" id="chat-copy-bundle" class="btn small" data-i18n="chat.copyBundle"></button>
+              </div>
+            </div>
+            <div id="chat-messages" class="note-chat-messages" aria-live="polite"></div>
+            <div id="resizer-chat-messages" class="pane-resizer is-row is-chat-row" role="separator" aria-orientation="horizontal" tabindex="0" data-resize-pane="chat-height" data-label="resize.tip"></div>
+            <form id="chat-composer" class="note-chat-composer">
+              <textarea id="chat-input" data-label="chat.inputPlaceholder" rows="2" data-placeholder="chat.inputPlaceholder"></textarea>
+              <div class="note-chat-composer-bar">
+                <span class="note-chat-hint" data-i18n="chat.sendHint"></span>
+                <button type="submit" id="chat-send-btn" class="btn small primary" data-i18n="chat.send"></button>
+              </div>
+            </form>
+          </section>
+          <section id="note-panel" hidden>
+            <div class="note-title">
+              <label for="personal-note"><i data-icon="pen"></i><span data-i18n="notes"></span></label>
+              <span id="note-status" role="status"></span>
+              <button id="note-save" class="icon" data-icon="save" data-label="saveNote"></button>
+            </div>
+            <textarea id="personal-note" data-placeholder="write" aria-keyshortcuts="Meta+s Control+s"></textarea>
+            <div id="resizer-note-chat" class="pane-resizer is-row is-note-row" role="separator" aria-orientation="horizontal" tabindex="0" data-resize-pane="note-height" data-label="resize.tip"></div>
+            <details id="filing">
+              <summary data-i18n="reader.filing"></summary>
+              <div class="folder-control">
+                <label><span data-i18n="folder"></span><select id="modal-folder-select"></select></label>
+                <div id="folder-lock-row" class="folder-lock-row" hidden>
+                  <span id="folder-lock-badge" class="lock-badge"></span>
+                  <button type="button" id="folder-lock-toggle" class="btn-link"></button>
+                </div>
+                <p id="classify-reason-note" class="classify-meta" hidden></p>
+              </div>
+              <label><span data-i18n="tags"></span><input id="tags" data-placeholder="tagsHint"></label>
+            </details>
+            <details id="source">
+              <summary data-i18n="reader.source"></summary>
+              <p id="reader-source-info"></p>
+              <form id="source-form">
+                <input type="url" aria-describedby="source-hint" id="source-link" data-label="reader.source" maxlength="4096">
+                <button class="btn small" type="submit" data-i18n="save"></button>
+              </form>
+              <p id="source-hint" data-i18n="reader.sourceHint"></p>
+            </details>
+            <details id="tools">
+              <summary data-i18n="reader.tools"></summary>
+              <div class="host">
+                <select id="modal-pattern-select" data-label="pattern"></select>
+                <button id="host-copy" class="btn" data-i18n="host.copy"></button>
+                <button id="host-paste" class="btn" data-i18n="host.paste"></button>
+              </div>
+            </details>
+          </section>
+        </section>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form id="add-url-form">
+      <h2 id="add-title" data-i18n="add"></h2>
+      <label>URL<input type="url" id="add-url-input" placeholder="https://" autofocus required></label>
+      <label><span data-i18n="pattern"></span><select id="add-pattern-select"></select></label>
+      <p data-i18n="addHint"></p>
+      <div class="form-footer"><button type="button" class="cancel" data-i18n="cancel"></button>
+        <button type="submit" class="btn" id="add-url-btn" data-i18n="fetch"></button>
+        <button type="button" class="btn primary" id="queue-url-btn" data-i18n="queueLink"></button></div>
+    </form>
+  </dialog>
+  <dialog id="folder-modal" aria-labelledby="folder-title">
+    <form id="folder-create-form">
+      <h2 id="folder-title"></h2>
+      <label><span data-i18n="folder"></span><input id="new-folder-name" maxlength="80" required autofocus></label>
+      <div class="form-footer"><button type="button" class="danger" id="delete-folder" data-i18n="deleteFolder"></button>
+        <button type="button" class="cancel" data-i18n="cancel"></button><button class="btn primary" data-i18n="save"></button></div>
+    </form>
+  </dialog>
+  <dialog id="move-dialog" aria-labelledby="move-title">
+    <form id="move-form">
+      <h2 id="move-title" data-i18n="move"></h2>
+      <select id="move-to" data-label="folder"></select>
+      <div class="form-footer"><button type="button" class="cancel" data-i18n="cancel"></button>
+        <button class="btn primary" data-i18n="save"></button></div>
+    </form>
+  </dialog>
+  <dialog id="queue-dialog" class="queue-drawer" aria-labelledby="queue-drawer-title">
+    <div class="queue-drawer-shell">
+      <header class="queue-drawer-head">
+        <div class="queue-drawer-title-wrap">
+          <h2 id="queue-drawer-title" data-i18n="queue.drawerTitle"></h2>
+          <span id="queue-live-indicator" class="queue-live-badge" hidden></span>
+        </div>
+        <button type="button" class="icon cancel" data-icon="close" data-label="close"></button>
+      </header>
+      <div class="queue-drawer-meta">
+        <p id="queue-summary" class="queue-drawer-summary"></p>
+        <div id="queue-kpi-bar" class="queue-kpi-bar" role="status" aria-live="polite"></div>
+        <div class="queue-action-bar">
+          <button type="button" class="btn small primary" id="process-pending-btn" data-i18n="process"></button>
+          <button type="button" class="btn small" id="retry-failed-btn" data-i18n="queue.retryAll"></button>
+          <button type="button" class="btn small subtle-link" id="queue-clear-recent-btn" data-i18n="queue.clearRecent"></button>
+        </div>
+      </div>
+      <div id="queue-drawer-body" class="queue-drawer-body"></div>
+    </div>
+  </dialog>
+  <dialog id="text-dialog"><section><h2 id="text-heading"></h2>
+    <textarea id="copy-text" aria-labelledby="text-heading" rows="12" readonly></textarea>
+    <div class="form-footer"><button id="copy-text-btn" class="btn primary" data-i18n="copy"></button><button class="cancel btn" data-i18n="close"></button></div>
+  </section></dialog>
+  <dialog id="confirm"><section><h2 id="confirm-title"></h2><p id="confirm-body"></p>
+    <div class="form-footer"><button class="cancel btn" data-i18n="cancel" autofocus></button><button id="yes" class="btn danger"></button></div>
+  </section></dialog>
+  <dialog class="action-dialog" id="host-dialog" aria-labelledby="host-heading">
+    <form class="modal-form" id="host-form">
+      <h2 id="host-heading"></h2>
+      <p id="host-description" class="muted"></p>
+      <textarea id="host-text" rows="12" aria-labelledby="host-heading" aria-describedby="host-description"
+                spellcheck="false" required></textarea>
+      <label class="export-option hidden" id="host-export-option" hidden>
+        <input type="checkbox" id="host-export" />
+        <span data-i18n="host.export">Create or update SKILL.md</span>
+      </label>
+      <p id="host-error" role="alert"></p>
+      <div class="form-footer">
+        <button type="button" id="host-cancel" class="btn btn-ghost" data-i18n="cancel">Cancel</button>
+        <button type="submit" id="host-save" class="btn primary" data-i18n="host.save">Save analysis</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="action-dialog" id="clip-dialog" aria-labelledby="clip-heading">
+    <div class="modal-form">
+      <h2 id="clip-heading" data-i18n="clip.heading">Save this page?</h2>
+      <p id="clip-url" dir="ltr"></p>
+      <p class="muted" data-i18n="clip.note">Check the URL before adding it to your local queue.</p>
+      <div class="form-footer">
+        <button type="button" class="btn btn-ghost" id="clip-cancel" data-i18n="cancel" autofocus>Cancel</button>
+        <button type="button" class="btn primary" id="clip-confirm" data-i18n="clip.confirm">Add to queue</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <header class="settings-head">
+      <h2 id="settings-title" data-i18n="settings"></h2>
+      <button type="button" class="icon cancel" data-icon="close" data-label="close"></button>
+      <div id="settings-tabs" role="tablist" aria-labelledby="settings-title">
+        <button id="tab-sync" role="tab" aria-controls="settings-sync" aria-selected="true" data-i18n="sync.title"></button>
+        <button id="tab-ai" role="tab" aria-controls="settings-ai" aria-selected="false" tabindex="-1" data-i18n="ai.menu"></button>
+        <button id="tab-data" role="tab" aria-controls="settings-data" aria-selected="false" tabindex="-1" data-i18n="settings.data"></button>
+      </div>
+    </header>
+    <section id="settings-sync" class="sync-panel" role="tabpanel" aria-labelledby="tab-sync">
+      <div id="sync-errors" class="sync-warning" hidden role="alert" data-i18n="sync.discovery"></div>
+      <p id="sync-empty" class="sync-empty" hidden data-i18n="sync.emptyHint"></p>
+      <div id="sync-connector-list" class="sync-list"></div>
+      <div id="sync-history-box" class="sync-history-box" hidden>
+        <div class="sync-history-head">
+          <h3 id="sync-history-title" data-i18n="sync.historyTitle"></h3>
+          <button type="button" class="icon" id="sync-history-close" data-icon="close" data-label="close"></button>
+        </div>
+        <p id="sync-history-summary" class="muted"></p>
+        <div id="sync-history-list" class="sync-history-list"></div>
+        <div class="form-footer">
+          <button type="button" class="btn" id="sync-history-reset" data-i18n="sync.historyReset"></button>
+          <button type="button" class="btn" id="sync-history-next" data-i18n="sync.historyNext"></button>
+          <button type="button" class="btn" id="sync-history-cancel" data-i18n="cancel"></button>
+          <button type="button" class="btn primary" id="sync-history-confirm" data-i18n="sync.historyConfirm"></button>
+        </div>
+      </div>
+      <details id="sync-advanced">
+        <summary data-i18n="sync.advanced"></summary>
+        <p id="sync-initial-badge"></p>
+        <form id="sync-window-form" class="sync-window-bar">
+          <label class="sync-toggle">
+            <input type="checkbox" id="sync-window-enabled">
+            <span data-i18n="sync.windowEnable"></span>
+          </label>
+          <div class="sync-time-inputs">
+            <input type="time" id="sync-window-start" value="09:00" aria-label="Start time">
+            <span>–</span>
+            <input type="time" id="sync-window-end" value="22:00" aria-label="End time">
+          </div>
+          <button type="submit" class="btn" id="sync-window-save" data-i18n="sync.saveWindow"></button>
+        </form>
+        <p data-i18n="sync.directory"></p>
+        <div class="sync-dir-row">
+          <code id="sync-dir-path"></code>
+          <button type="button" class="btn" id="sync-copy-dir" data-i18n="copy"></button>
+          <button class="btn" id="sync-refresh-btn" data-i18n="sync.refresh"></button>
+        </div>
+      </details>
+    </section>
+    <section id="settings-ai" class="ai-panel" role="tabpanel" aria-labelledby="tab-ai" hidden>
+      <div id="ai-tabs" class="ai-tabs" role="group">
+        <button type="button" data-ai-tab="cli" aria-pressed="true" data-i18n="ai.tabCli"></button>
+        <button type="button" data-ai-tab="prompts" aria-pressed="false" data-i18n="ai.tabPrompts"></button>
+      </div>
+      <div id="ai-pane-cli" class="ai-pane">
+        <form id="ai-config-form" class="ai-form">
+          <label class="sync-toggle">
+            <input type="checkbox" id="ai-enabled">
+            <span data-i18n="ai.enabled"></span>
+          </label>
+          <div class="ai-grid">
+            <label>
+              <span data-i18n="ai.provider"></span>
+              <select id="ai-provider"></select>
+            </label>
+            <label id="ai-display-name-wrap">
+              <span data-i18n="ai.displayName"></span>
+              <input id="ai-display-name" type="text" data-placeholder="ai.displayNameHint" maxlength="64">
+            </label>
+          </div>
+          <p id="ai-preset-status" class="ai-preset-status muted"></p>
+          <div id="ai-custom-fields" class="ai-custom-fields">
+            <label>
+              <span data-i18n="ai.command"></span>
+              <input id="ai-command" type="text" data-placeholder="ai.commandHint" autocomplete="off">
+            </label>
+            <label>
+              <span data-i18n="ai.args"></span>
+              <input id="ai-args" type="text" data-placeholder="ai.argsHint" autocomplete="off">
+            </label>
+            <label class="sync-toggle">
+              <input type="checkbox" id="ai-use-stdin">
+              <span data-i18n="ai.useStdin"></span>
+            </label>
+          </div>
+          <div class="ai-grid">
+            <label>
+              <span data-i18n="ai.model"></span>
+              <input id="ai-model" type="text" data-placeholder="ai.modelHint" autocomplete="off">
+            </label>
+            <label>
+              <span data-i18n="ai.timeout"></span>
+              <input id="ai-timeout" type="number" min="10" max="600" value="90" required>
+            </label>
+          </div>
+          <label class="sync-toggle">
+            <input type="checkbox" id="ai-auto-classify">
+            <span data-i18n="ai.autoClassify"></span>
+          </label>
+          <label class="sync-toggle">
+            <input type="checkbox" id="ai-auto-structure">
+            <span data-i18n="ai.autoStructure"></span>
+          </label>
+          <div id="ai-test-result" class="ai-test-result" hidden role="status"></div>
+          <div class="form-footer">
+            <button type="button" class="btn" id="ai-test-btn"><i data-icon="bolt"></i><span data-i18n="ai.testBtn"></span></button>
+            <button type="submit" class="btn primary" id="ai-save-config-btn" data-i18n="ai.saveConfig"></button>
+          </div>
+        </form>
+      </div>
+      <div id="ai-pane-prompts" class="ai-pane" hidden>
+        <div class="ai-prompt-layout">
+          <div id="ai-prompt-list" class="ai-prompt-list" role="group"></div>
+          <div id="resizer-prompt-split" class="pane-resizer is-col is-grid-col" role="separator" aria-orientation="vertical" tabindex="0" data-resize-pane="prompt-list" data-label="resize.tip"></div>
+          <div class="ai-prompt-main">
+            <div class="ai-prompt-head">
+              <div>
+                <h3 id="ai-prompt-title"></h3>
+                <p id="ai-prompt-desc" class="muted"></p>
+              </div>
+              <span id="ai-prompt-badge" class="badge"></span>
+            </div>
+            <div id="ai-prompt-vars" class="ai-prompt-vars"></div>
+            <textarea id="ai-prompt-editor" aria-labelledby="ai-prompt-title" rows="13" spellcheck="false" data-placeholder="ai.promptPlaceholder"></textarea>
+            <div class="form-footer">
+              <button type="button" class="btn" id="ai-prompt-reset-btn" data-i18n="ai.resetPrompt"></button>
+              <button type="button" class="btn primary" id="ai-prompt-save-btn" data-i18n="ai.savePrompt"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="settings-data" role="tabpanel" aria-labelledby="tab-data" hidden>
+      <details id="import-section">
+        <summary data-i18n="importTitle"></summary>
+        <form id="import-form">
+          <label><span data-i18n="format"></span>
+            <select id="import-format"><option value="pocket">Pocket · CSV / HTML</option>
+              <option value="omnivore">Omnivore · JSON / ZIP</option><option value="bookmarks" data-i18n="bookmarks"></option></select></label>
+          <label><span data-i18n="file"></span><input id="import-file" type="file" required></label>
+          <p data-i18n="importHint"></p>
+          <div class="form-footer"><button class="btn primary" data-i18n="import"></button></div>
+        </form>
+      </details>
+      <details id="clip-section">
+        <summary data-i18n="settings.clip"></summary>
+        <p data-i18n="clip.hint"></p>
+        <a id="bookmarklet" draggable="true" data-i18n="clip.link"></a>
+      </details>
+      <details id="developer-section">
+        <summary data-i18n="settings.developer"></summary>
+        <p id="mcp-hint" data-i18n="mcpHint"></p>
+        <button class="btn" id="copy-mcp" aria-describedby="mcp-hint" data-i18n="mcp"></button>
+      </details>
+      <details id="about-section">
+        <summary data-i18n="about"></summary>
+        <div class="about-head"><strong id="about-heading"></strong><span id="about-version" class="muted"></span></div>
+        <dl class="about-meta">
+          <div id="desktop-id"><dt data-i18n="aboutBundle"></dt><dd id="about-bundle"></dd></div>
+          <div><dt data-i18n="aboutLibrary"></dt><dd id="about-library"></dd></div>
+          <div id="desktop-keys"><dt data-i18n="aboutShortcuts"></dt><dd>⌘N · ⌘F · ⌘S · ⌘W · ⌘Q</dd></div>
+        </dl>
+        <p id="about-note" data-i18n="aboutNote"></p>
+      </details>
+      <button id="theme-toggle-btn" class="btn"><i data-icon="moon"></i><span data-i18n="theme"></span></button>
+    </section>
+    <div class="settings-doc-footer">
+      <button type="button" id="open-product-doc-btn" class="settings-doc-card">
+        <span class="settings-doc-card-icon" aria-hidden="true">📖</span>
+        <span class="settings-doc-card-copy">
+          <strong data-i18n="pdoc.entryTitle">产品文档</strong>
+          <small data-i18n="pdoc.entrySub">软件说明 · 开发文档</small>
+        </span>
+        <span class="settings-doc-card-cta" data-i18n="pdoc.entryCta">阅读 →</span>
+      </button>
+    </div>
+  </dialog>
+
+  <dialog id="product-doc-dialog" class="pdoc-dialog" aria-labelledby="product-doc-title">
+    <div class="pdoc-shell">
+      <header class="pdoc-head">
+        <div class="pdoc-head-left">
+          <h2 id="product-doc-title" data-i18n="pdoc.nav">文档</h2>
+          <div class="pdoc-tabs" role="tablist" aria-labelledby="product-doc-title">
+            <button id="pdoc-software" type="button" role="tab" aria-controls="pdoc-content" aria-selected="true" data-i18n="pdoc.software">软件说明</button>
+            <button id="pdoc-developer" type="button" role="tab" aria-controls="pdoc-content" aria-selected="false" tabindex="-1" data-i18n="pdoc.developer">开发文档</button>
+          </div>
+        </div>
+        <div class="pdoc-head-controls">
+          <div class="pdoc-search-wrap">
+            <i data-icon="search"></i>
+            <input id="product-doc-search" type="search" data-placeholder="pdoc.searchPlaceholder" data-label="pdoc.searchPlaceholder" autocomplete="off" maxlength="180" aria-keyshortcuts="Control+f Meta+f">
+            <button type="button" id="product-doc-search-clear" class="pdoc-clear-btn" hidden data-label="pdoc.clear">×</button>
+          </div>
+          <span id="product-doc-match-count" class="pdoc-match-count" hidden role="status"></span>
+          <button type="button" id="pdoc-prev" class="icon" data-icon="prev" data-label="pdoc.prev" hidden></button>
+          <button type="button" id="pdoc-next" class="icon" data-icon="next" data-label="pdoc.next" hidden></button>
+        </div>
+        <button type="button" id="product-doc-close" class="icon cancel" data-icon="close" data-label="close"></button>
+      </header>
+      <div id="product-doc-chips" class="pdoc-chips" role="group" data-label="pdoc.quickNav">
+        <select id="pdoc-jump-menu" data-label="pdoc.toc"></select>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="功能清单" data-i18n="pdoc.chipFeatures">功能清单</button>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="数据怎么来" data-i18n="pdoc.chipData">数据口径</button>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="脚本与功能" data-i18n="pdoc.scripts">脚本</button>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="Prompt 原文与" data-i18n="pdoc.prompts">Prompt 原文</button>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="对照" data-i18n="pdoc.chipParity">网页对照</button>
+        <button type="button" class="pdoc-chip" data-pdoc-jump="测试案例" data-i18n="pdoc.chipTests">测试案例</button>
+        <span id="product-doc-updated" class="pdoc-updated" hidden></span>
+      </div>
+      <div id="pdoc-content" class="pdoc-layout" role="tabpanel" aria-labelledby="pdoc-software">
+        <nav id="product-doc-toc" class="pdoc-toc" data-label="pdoc.toc"></nav>
+        <article id="product-doc-body" class="pdoc-body" tabindex="0"></article>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sync-auth" aria-labelledby="sync-auth-title">
+    <section class="sync-qr">
+      <h2 id="sync-auth-title"></h2>
+      <div id="sync-auth-image"></div>
+      <p id="sync-auth-hint"></p>
+      <button class="btn primary" id="sync-auth-confirm"></button>
+      <button class="btn cancel" data-i18n="cancel"></button>
+    </section>
+  </dialog>
+
+  <dialog id="image-lightbox" class="image-lightbox" aria-labelledby="lightbox-title">
+    <div class="lightbox-frame">
+      <header class="lightbox-head">
+        <strong id="lightbox-title"></strong>
+        <button type="button" class="icon cancel" id="lightbox-close" data-icon="close" data-label="close"></button>
+      </header>
+      <div class="lightbox-stage">
+        <img id="lightbox-img" alt="">
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "protocol_version": 1,
+  "id": "x-bookmarks-ro",
+  "name": "X (Twitter) 点赞与书签",
+  "platform": "x",
+  "version": "1.2.0",
+  "description": "免付费同步 X (Twitter) 红心点赞与私人书签（支持 Cookie / bird CLI + FxTwitter 免费展开）",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "auth", "list_favorites", "fetch_detail"],
+  "auth_mode": "cli",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 2.2,
+    "max_interval_sec": 3.8,
+    "action_cooldown_sec": 0.0,
+    "daily_quota": 200,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 1800
+  },
+  "settings_schema": [
+    {
+      "key": "sync_mode",
+      "label": "同步范围：红心点赞 + 书签 / 仅红心点赞 / 仅书签",
+      "type": "string",
+      "default": "both",
+      "choices": ["both", "likes", "bookmarks"]
+    }
+  ]
+}

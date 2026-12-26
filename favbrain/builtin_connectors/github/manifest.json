@@ -1,0 +1,26 @@
+{
+  "protocol_version": 1,
+  "id": "github-stars",
+  "name": "GitHub",
+  "platform": "github",
+  "version": "1.0.0",
+  "description": "通过本机官方 gh CLI 只读同步你的 GitHub Star 仓库与完整 README",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "auth", "list_favorites", "fetch_detail"],
+  "auth_mode": "cli",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 1.0,
+    "max_interval_sec": 2.0,
+    "action_cooldown_sec": 0.0,
+    "daily_quota": 200,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 3600
+  },
+  "settings_schema": []
+}

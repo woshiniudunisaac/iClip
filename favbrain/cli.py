@@ -1,0 +1,750 @@
+"""Command-line interface for ClipBrain.
+
+Domain: CLI Entrypoint
+IO: Dispatches subcommands to local SQLite Storage, importers, AI pipeline, HTTP server, and MCP stdio server.
+Docs: README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+import webbrowser
+from pathlib import Path
+from typing import Sequence
+
+from favbrain import __version__, exports
+from favbrain.ai_engine import (
+    distill_skill,
+    prepare_item_for_host,
+    process_item,
+    process_queue,
+    save_host_analysis,
+    summarize_batch_results,
+)
+from favbrain.config import (
+    AppConfig,
+    DEFAULT_PORT,
+    configure_utf8_stdio,
+    normalize_base_path,
+    normalize_markdown,
+    setting,
+    validate_limit,
+)
+from favbrain.connectors import ConnectorSecurityError, resolve_connectors_dir
+from favbrain.demo import seed_demo_data
+from favbrain.ingest import (
+    import_file,
+    import_douyin_json,
+    import_github,
+    import_inbox,
+    import_markdown,
+    import_x_json,
+    ingest_url,
+)
+from favbrain.mcp_server import MCPServer
+from favbrain.onboarding import doctor, format_doctor, mcp_config
+from favbrain.patterns import list_patterns, load_pattern
+from favbrain.radar import (
+    backfill_radar_creators_from_sqlite,
+    dry_run_migrate_radar_history,
+    import_radar_from_sqlite,
+    migrate_radar_history,
+)
+from favbrain.security import redact_error
+from favbrain.server import create_server
+from favbrain.storage import Storage
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="clipbrain",
+        description="Local AI-Native Bookmark-to-Skill Workbench (SQLite FTS5 + SKILL.md + MCP).",
+    )
+    parser.add_argument("--version", action="version", version=f"clipbrain {__version__}")
+    parser.add_argument(
+        "--data-dir", "--home",
+        type=str,
+        default=None,
+        help="Override local data directory (default: $CLIPBRAIN_HOME or ~/.clipbrain)",
+    )
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # init
+    p_init = sub.add_parser("init", help="Initialize local SQLite database and directories")
+    p_init.add_argument("--demo", action="store_true", help="Seed 3 realistic demo stashes & 1 distilled SKILL.md")
+    p_init.add_argument(
+        "--lang",
+        choices=("en", "zh"),
+        default="en",
+        help="Demo dataset language when --demo is passed: en (default) or zh",
+    )
+
+    # add
+    p_add = sub.add_parser("add", help="Add a single public URL (SSRF-checked)")
+    p_add.add_argument("url", help="Public http(s) URL to stash")
+    p_add.add_argument("--title", default="", help="Optional title override")
+    p_add.add_argument("--no-fetch", action="store_true", help="Save URL metadata without network fetch")
+    p_add.add_argument("--queue", action="store_true", help="Fast-capture into queue (status=queued) without blocking on fetch/AI")
+    p_add.add_argument("--process", action="store_true", help="Immediately run AI processing")
+    p_add.add_argument("--pattern", default=None, help="Pattern name (default, extract_wisdom, viral_teardown, fact_check, skill_distill, or custom)")
+    p_add.add_argument("--provider", default=None, help="Optional batch AI provider: auto|openai|anthropic|gemini|cli|mock (for zero-key Host-First mode, use `clipbrain prepare` + `clipbrain save-result`)")
+
+    # prepare (Host-First Step 1: 0 external LLM calls)
+    p_prep = sub.add_parser(
+        "prepare",
+        help="Host-First Step 1 (0 LLM API calls): fetch/transcribe locally and emit Pattern payload for your current AI host",
+    )
+    p_prep.add_argument("item_id", type=int, help="Numeric item ID")
+    p_prep.add_argument("--pattern", default=None, help="Pattern name (default, extract_wisdom, viral_teardown, fact_check, skill_distill, or custom)")
+    p_prep.add_argument("--no-fetch", action="store_true", help="Skip deferred network fetch during prepare")
+    p_prep.add_argument("--no-transcribe", action="store_true", help="Skip local Whisper audio transcription during prepare")
+    p_prep.add_argument("--max-chars", type=int, default=24000, help="Max source text characters to output (default: 24000)")
+    p_prep.add_argument("--json", dest="as_json", action="store_true", help="Output structured JSON payload")
+
+    # save-result (Host-First Step 2: atomic write-back from host AI)
+    p_save = sub.add_parser(
+        "save-result",
+        help="Host-First Step 2: atomically save host-AI-generated Markdown analysis into SQLite, archive note, and SKILL.md",
+    )
+    p_save.add_argument("item_id", type=int, help="Numeric item ID")
+    p_save.add_argument("--pattern", default=None, help="Pattern name used (default: item's pattern or 'default')")
+    src_group = p_save.add_mutually_exclusive_group(required=True)
+    src_group.add_argument("--content-file", default=None, help="Path to Markdown analysis file generated by host AI")
+    src_group.add_argument("--stdin", action="store_true", help="Read host-AI-generated Markdown analysis from stdin")
+    p_save.add_argument("--summary", default=None, help="Optional concise summary override")
+    p_save.add_argument("--tags", default=None, help="Optional comma-separated tags (e.g. ai,workflow,podcast)")
+    p_save.add_argument("--skill-file", default=None, help="Optional path to host-AI-generated SKILL.md to export")
+    p_save.add_argument("--export-dir", default=None, help="Custom directory to export <slug>/SKILL.md")
+    p_save.add_argument("--no-export", action="store_true", help="Skip automatic SKILL.md export")
+    p_save.add_argument("--force", action="store_true", help="Explicitly override an item currently in 'processing' status")
+    p_save.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON")
+
+    # patterns
+    p_pat = sub.add_parser("patterns", help="List built-in and custom ~/.clipbrain/patterns/*.md patterns")
+    p_pat.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON")
+
+    # queue
+    p_queue = sub.add_parser("queue", help="Inspect queued, processing, and failed items")
+    p_queue.add_argument("--limit", type=int, default=50, help="Max items per group (default 50)")
+    p_queue.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON")
+
+    # analyze
+    p_ana = sub.add_parser("analyze", help="Run a specific Pattern pipeline on an existing item")
+    p_ana.add_argument("item_id", type=int, help="Numeric item ID")
+    p_ana.add_argument("--pattern", default="default", help="Pattern name (default: default)")
+    p_ana.add_argument("--provider", default=None, help="Optional batch AI provider: auto|openai|anthropic|gemini|cli|mock (or use Host-First `prepare` + `save-result`)")
+    p_ana.add_argument("--no-auto-distill", action="store_true", help="Skip automatic SKILL.md distillation (note: --pattern skill_distill always distills)")
+
+    # importers
+    for kind in exports.IMPORT_TYPES:
+        cmd = sub.add_parser(f"import-{kind}", help=f"Import an offline {kind} export")
+        cmd.add_argument("file", type=Path)
+        cmd.set_defaults(import_kind=kind)
+
+    p_x = sub.add_parser("import-x", help="Import offline X/Twitter bookmarks JSON")
+    p_x.add_argument("file", help="Path to exported X bookmarks JSON")
+
+    p_gh = sub.add_parser("import-github", help="Import GitHub Starred repos via official `gh` CLI or JSON")
+    p_gh.add_argument("--from-json", default=None, help="Offline JSON file instead of calling `gh` CLI")
+    p_gh.add_argument("--limit", type=int, default=100, help="Max repos to import (default 100)")
+    p_gh.add_argument("--fetch-readme", action="store_true", help="Fetch repository README via `gh api`")
+
+    p_dy = sub.add_parser("import-douyin-json", help="Import official douyin-open-cli JSON export")
+    p_dy.add_argument("file", help="Path to douyin-open-cli JSON file")
+
+    p_md = sub.add_parser("import-markdown", help="Import URLs or notes from a Markdown file")
+    p_md.add_argument("file", help="Path to .md file")
+
+    p_inbox = sub.add_parser("import-inbox", help="Import all .md files from a local drop folder")
+    p_inbox.add_argument("dir", help="Path to inbox directory")
+
+    p_radar_import = sub.add_parser(
+        "radar-import-sqlite",
+        help="Read-only import of creators, videos, and optional daily snapshots from a compatible external SQLite database",
+    )
+    p_radar_import.add_argument(
+        "--source",
+        required=True,
+        help="Path to compatible source SQLite file (opened strictly read-only with ?mode=ro)",
+    )
+
+    p_radar_backfill = sub.add_parser(
+        "radar-backfill-creators",
+        help="Safely backfill missing creator metrics (followers/following/likes/works/bio) and video score ratios from a read-only local SQLite DB",
+    )
+    p_radar_backfill.add_argument(
+        "--source",
+        required=True,
+        help="Path to compatible source SQLite file containing watchlist_creators or media_creators (opened strictly read-only)",
+    )
+    p_radar_backfill.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Compute and print backfill statistics without writing to the target database",
+    )
+
+    p_radar_migrate = sub.add_parser(
+        "radar-migrate-history",
+        help="One-shot explicit read-only migration & dry-run reconciliation of legacy radar history (bodies, deconstructions, references)",
+    )
+    p_radar_migrate.add_argument(
+        "--source",
+        required=True,
+        help="Path to explicit legacy history SQLite file (opened strictly read-only with ?mode=ro)",
+    )
+    p_radar_migrate.add_argument(
+        "--radar-source",
+        default=None,
+        help="Optional supplementary radar SQLite file for snapshots and creator dedup metadata (opened strictly read-only)",
+    )
+    p_radar_migrate.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Reconcile and print anonymized counts/gaps without writing to the target database",
+    )
+
+    # process
+    p_proc = sub.add_parser("process", help="Run AI pipeline on queued items or a single item")
+    p_proc.add_argument("--item-id", type=int, default=None, help="Process a specific item ID")
+    p_proc.add_argument("--provider", default=None, help="Optional batch AI provider: auto|openai|anthropic|gemini|cli|mock (default: $CLIPBRAIN_PROVIDER or auto)")
+    p_proc.add_argument("--limit", type=int, default=20, help="Max queued items to process")
+    p_proc.add_argument("--retry-failed", action="store_true", help="Also retry failed and partial items in queue")
+    p_proc.add_argument("--pattern", default=None, help="Override Pattern name for processed items")
+    p_proc.add_argument("--no-auto-distill", action="store_true", help="Skip automatic SKILL.md distillation (note: --pattern skill_distill always distills)")
+
+    # distill
+    p_dist = sub.add_parser("distill", help="Distill a stashed item into a standalone SKILL.md")
+    p_dist.add_argument("item_id", type=int, help="Numeric item ID")
+    p_dist.add_argument("--provider", default=None, help="Optional batch AI provider: auto|openai|anthropic|gemini|cli|mock (default: $CLIPBRAIN_PROVIDER or auto)")
+    p_dist.add_argument("--export-dir", default=None, help="Custom directory to export <slug>/SKILL.md")
+
+    # search
+    p_search = sub.add_parser("search", help="Full-text FTS5 search across stashes and skills")
+    p_search.add_argument("query", help="Search query")
+    p_search.add_argument("--platform", default=None, help="Filter by platform")
+    p_search.add_argument("--limit", type=int, default=15, help="Max results")
+    p_search.add_argument("--json", dest="as_json", action="store_true", help="Output raw JSON")
+
+    trial = sub.add_parser("try", help="Open an independent bilingual demo workspace")
+    trial.add_argument("--no-open", action="store_true", help="Do not launch a browser")
+    trial.add_argument("--port", type=int, default=DEFAULT_PORT)
+    trial.set_defaults(host="127.0.0.1", provider="mock")
+
+    check = sub.add_parser("doctor", help="Check local storage, UTF-8, media tools and port availability")
+    check.add_argument("--json", action="store_true", dest="as_json")
+    config = sub.add_parser("mcp-config", help="Print an MCP client configuration (JSON by default)")
+    config.add_argument("--client", choices=("claude", "cursor", "codex", "workbuddy"), required=True)
+    config.add_argument("--allow-write", action="store_true", help="Enable capture, hydration and write-back")
+    config.add_argument("--toml", action="store_true", help="Print a native Codex config.toml section")
+
+    desktop = sub.add_parser("desktop", help="Open the shared workbench in a native window")
+    desktop.add_argument("--home", dest="data_dir", default=argparse.SUPPRESS)
+    desktop.add_argument("--no-activate", action="store_true", default=False, help="Keep window in background without stealing focus")
+
+    # serve
+    p_serve = sub.add_parser("serve", help="Start the local Web Workbench HTTP server")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_serve.add_argument("--open", action="store_true", help="Launch the local UI in your browser")
+    p_serve.add_argument("--port", type=int, default=DEFAULT_PORT, help="Bind port (default: 8765)")
+    p_serve.add_argument("--provider", default=None, help="Default AI provider for UI actions (default: $CLIPBRAIN_PROVIDER or auto)")
+    p_serve.add_argument(
+        "--base-path",
+        default=None,
+        help="Optional reverse-proxy URL prefix such as /iclip (default: $CLIPBRAIN_BASE_PATH / $FAVBRAIN_BASE_PATH or root)",
+    )
+    p_serve.add_argument(
+        "--no-auto-sync",
+        action="store_true",
+        default=False,
+        help="Disable background auto-sync polling scheduler (safe bridge mode when sharing a WAL library)",
+    )
+
+    # mcp
+    p_mcp = sub.add_parser("mcp", help="Run the Model Context Protocol (MCP) server over stdio")
+    p_mcp.add_argument("--allow-write", action="store_true", help="Allow MCP add_stash, save_host_analysis, process_queue, and local hydration during prepare_for_host")
+    p_mcp.add_argument("--provider", default=None, help="Default AI provider when --allow-write is enabled")
+
+    return parser
+
+
+def _is_ready_status(status: str | None) -> bool:
+    return (status or "") in ("ready", "processed")
+
+
+def serve_mcp(config: AppConfig, *, allow_write: bool = False, provider: str | None = None) -> int:
+    """Run the stdio MCP server directly against a pre-validated AppConfig without re-parsing CLI or .env."""
+    configure_utf8_stdio()
+    if not allow_write and not config.db_path.exists():
+        # Initialize once without writing banners to the JSON-RPC channel.
+        Storage(config)
+    MCPServer(
+        Storage(config, read_only=not allow_write),
+        provider_name=provider,
+    ).serve_stdio()
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    configure_utf8_stdio()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "desktop":
+            from favbrain.mac_window import ProtectedLibraryError, launch, resolve_iclip_target_dir
+
+            try:
+                target = resolve_iclip_target_dir(getattr(args, "data_dir", None))
+            except ProtectedLibraryError as exc:
+                print(f"Error: {redact_error(exc)}", file=sys.stderr)
+                return 2
+            return launch(AppConfig(data_dir=target), no_activate=getattr(args, "no_activate", False))
+        return _run(args, AppConfig.from_env(args.data_dir))
+    except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, OverflowError) as exc:
+        print(f"Error: {redact_error(exc)}", file=sys.stderr)
+        return 1
+
+
+def _run(args: argparse.Namespace, config: AppConfig) -> int:
+    if args.command == "doctor":
+        report = doctor(config)
+        print(json.dumps(report, ensure_ascii=False, indent=2) if args.as_json else format_doctor(report))
+        return 0
+    if args.command == "mcp-config":
+        print(mcp_config(config, args.client, allow_write=args.allow_write, toml=args.toml))
+        return 0
+    if args.command == "mcp":
+        return serve_mcp(config, allow_write=args.allow_write, provider=args.provider)
+    if args.command == "radar-migrate-history" and bool(getattr(args, "dry_run", False)):
+        res = dry_run_migrate_radar_history(
+            config,
+            Path(args.source),
+            radar_source_path=Path(args.radar_source) if args.radar_source else None,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "try":
+        config = AppConfig(config.data_dir / "demo")
+    storage = Storage(config)
+    if args.command == "try" and not storage.count_items():
+        for lang in ("en", "zh"):
+            seed_demo_data(storage, lang=lang)
+
+    if args.command == "init":
+        print(f"Initialized clipbrain workspace at: {config.data_dir}")
+        print(f"  Database:    {config.db_path}")
+        print(f"  Transcripts: {config.transcripts_dir}")
+        print(f"  Notes:       {config.notes_dir}")
+        print(f"  Skills:      {config.skills_dir}")
+        print(f"  Patterns:    {config.patterns_dir}")
+        if args.demo:
+            info = seed_demo_data(storage, lang=args.lang)
+            print(f"Seeded {info['seeded_items']} demo stashes ({info['lang']}) and distilled skill '{info['demo_skill_slug']}'.")
+            print(f"  Exported SKILL.md: {info['demo_skill_path']}")
+            if args.lang == "zh":
+                print("Next: run `clipbrain prepare 1` (Host-First 0-Key) or `clipbrain serve` and open http://127.0.0.1:8765/?lang=zh")
+            else:
+                print("Next: run `clipbrain prepare 1` (Host-First 0-Key) or `clipbrain serve` and open http://127.0.0.1:8765")
+        return 0
+
+    if args.command == "prepare":
+        try:
+            payload = prepare_item_for_host(
+                storage,
+                args.item_id,
+                pattern=args.pattern,
+                hydrate=not args.no_fetch,
+                transcribe=not args.no_transcribe,
+                max_chars=args.max_chars,
+            )
+        except (KeyError, ValueError) as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
+        it = payload["item"]
+        pat = payload["pattern"]
+        print(f"=== ClipBrain Host-First Prepare (#{it['id']} · 0 external LLM calls) ===")
+        print(f"Title:         {it['title']}")
+        print(f"Platform/Route:{it['platform']} / {it['route']}")
+        print(f"Source:        {it['source_ref']}")
+        print(f"Status:        {it['status']}")
+        print(f"Pattern:       {pat['name']} ({pat['source']}) — {pat['description']}")
+        print(f"Hydration:     {payload['hydration']['status']} ({payload['hydration']['message']})")
+        print(f"Transcription: {payload['transcription']['method']} ({payload['transcription']['message']})")
+        if payload["processing_active"]:
+            print("Warning:       Item is currently 'processing' by another worker (pass --force on save-result only if you intend to override).")
+        print("\n--- Pattern System Prompt (Follow in Current Host AI) ---")
+        print(pat["system_prompt"])
+        print("\n--- Captured Source Text / Transcript ---")
+        print(payload["source_text"] or "(empty source text — paste original content directly in your host AI)")
+        if payload["source_text_truncated"]:
+            print(f"\n[Truncated to {len(payload['source_text'])} of {payload['source_text_total_chars']} chars]")
+        print("\n--- Next Step: Write Analysis Back to ClipBrain ---")
+        print(f"  stdin: {payload['write_back']['cli_stdin_cmd']}")
+        print(f"  file:  {payload['write_back']['cli_file_cmd']}")
+        return 0
+
+    if args.command == "save-result":
+        if args.stdin:
+            content = normalize_markdown(sys.stdin.read())
+        else:
+            content_path = Path(args.content_file).expanduser()
+            if not content_path.is_file():
+                print(f"Error: Content file not found: {content_path}", file=sys.stderr)
+                return 1
+            content = content_path.read_text(encoding="utf-8-sig")
+
+        skill_md_override: str | None = None
+        if args.skill_file:
+            skill_path = Path(args.skill_file).expanduser()
+            if not skill_path.is_file():
+                print(f"Error: Skill file not found: {skill_path}", file=sys.stderr)
+                return 1
+            skill_md_override = skill_path.read_text(encoding="utf-8-sig")
+
+        export_dir = Path(args.export_dir) if args.export_dir else None
+        try:
+            res = save_host_analysis(
+                storage,
+                args.item_id,
+                content,
+                pattern=args.pattern,
+                summary=args.summary,
+                tags=args.tags,
+                skill_markdown=skill_md_override,
+                export_skill=not args.no_export,
+                export_dir=export_dir,
+                force=args.force,
+            )
+        except (KeyError, ValueError, RuntimeError) as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        print(
+            f"Saved host-AI analysis for item #{args.item_id} "
+            f"(pattern={res['pattern']}, route={res['route']}, status={res['item']['status']})."
+        )
+        print(f"  Archived note: {res['archive_note_path']}")
+        if res.get("tags"):
+            print(f"  Tags:          {', '.join(res['tags'])}")
+        if res.get("skill"):
+            print(f"  Exported SKILL.md -> {res['skill']['export_path']}")
+        return 0
+
+    if args.command == "patterns":
+        items = [p.to_dict() for p in list_patterns(config.patterns_dir)]
+        if args.as_json:
+            print(json.dumps({"patterns": items, "patterns_dir": str(config.patterns_dir)}, ensure_ascii=False, indent=2))
+            return 0
+        print(f"Available Patterns ({len(items)}, custom dir: {config.patterns_dir}):")
+        for p in items:
+            print(f"  [{p['source']}] {p['name']} — {p['description']}")
+        return 0
+
+    if args.command == "queue":
+        try:
+            limit = validate_limit(args.limit, default=50, minimum=1, maximum=200, field_name="--limit")
+        except ValueError as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 2
+        summary = storage.get_queue_summary(limit=limit)
+        if args.as_json:
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return 0
+        c = summary["counts"]
+        print(
+            f"Queue summary: queued={c['queued']}, processing={c['processing']}, "
+            f"ready={c['ready']}, partial={c['partial']}, failed={c['failed']} (total={c['total']})"
+        )
+        if summary["queued_items"]:
+            print("\nQueued:")
+            for it in summary["queued_items"]:
+                print(f"  #{it['id']} [{it['platform']}] ({it['pattern']}) {it['title']}")
+        if summary["failed_items"]:
+            print("\nFailed:")
+            for it in summary["failed_items"]:
+                print(f"  #{it['id']} [{it['platform']}] ({it['pattern']}) {it['title']} — {it['last_error']}")
+        if summary["partial_items"]:
+            print("\nPartial (distill incomplete):")
+            for it in summary["partial_items"]:
+                print(f"  #{it['id']} [{it['platform']}] ({it['pattern']}) {it['title']} — {it['last_error']}")
+        return 0
+
+    if args.command == "add":
+        if args.queue and args.process:
+            print("Error: --queue and --process cannot be used together.", file=sys.stderr)
+            return 2
+        validated_pattern: str | None = None
+        if args.pattern is not None:
+            try:
+                validated_pattern = load_pattern(args.pattern, patterns_dir=config.patterns_dir).name
+            except ValueError as exc:
+                print(f"Error: {redact_error(exc)}", file=sys.stderr)
+                return 1
+        res = ingest_url(
+            storage,
+            args.url,
+            fetch_network=not args.no_fetch,
+            title_override=args.title,
+            pattern=validated_pattern,
+            enqueue=args.queue,
+        )
+        item = res["item"]
+        if args.queue:
+            if res.get("already_processing"):
+                print(f"Item #{item['id']} [{item['platform']}] is currently processing; left untouched.")
+                return 0
+            print(f"Queued item #{item['id']} [{item['platform']}] (pattern={item['pattern']}, status={item['status']}): {item['title']}")
+            return 0
+        verb = "Added" if res["created"] else "Updated"
+        print(f"{verb} item #{item['id']} [{item['platform']}]: {item['title']}")
+        if res.get("hint"):
+            print(f"Hint: {res['hint']}")
+        if args.process:
+            proc = process_item(
+                storage,
+                item["id"],
+                provider_name=args.provider,
+                pattern=validated_pattern,
+            )
+            status = (proc.get("item") or {}).get("status", "unknown")
+            if not _is_ready_status(status) or proc.get("error"):
+                print(
+                    f"Warning: item #{item['id']} finished with status={status}: {proc.get('error') or 'incomplete processing'}",
+                    file=sys.stderr,
+                )
+                return 1
+            print(f"Processed #{item['id']} via {proc['provider']} (pattern={proc['pattern']}, route={proc['route']}).")
+            if proc.get("skill"):
+                print(f"Distilled SKILL.md: {proc['skill']['export_path']}")
+        return 0
+
+    if args.command == "analyze":
+        try:
+            res = process_item(
+                storage,
+                args.item_id,
+                provider_name=args.provider,
+                pattern=args.pattern,
+                auto_distill=not args.no_auto_distill,
+            )
+        except (KeyError, ValueError) as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 1
+        status = (res.get("item") or {}).get("status", "unknown")
+        if not _is_ready_status(status) or res.get("error"):
+            print(
+                f"Error: item #{args.item_id} finished with status={status}: {res.get('error') or 'incomplete processing'}",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"Analyzed item #{args.item_id} with pattern={res['pattern']} "
+            f"via {res['provider']} (route={res['route']}, status={status})."
+        )
+        if res.get("skill"):
+            print(f"  Distilled SKILL.md -> {res['skill']['export_path']}")
+        return 0
+
+    if hasattr(args, "import_kind"):
+        print(json.dumps(import_file(storage, args.import_kind, args.file)))
+        return 0
+
+    if args.command == "import-x":
+        res = import_x_json(storage, Path(args.file))
+        print(f"Imported X JSON: added={res['added']}, updated={res['updated']}, total={res['total']}")
+        return 0
+
+    if args.command == "import-github":
+        try:
+            limit = validate_limit(args.limit, default=100, minimum=1, maximum=1000, field_name="--limit")
+        except ValueError as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 2
+        from_json = Path(args.from_json) if args.from_json else None
+        res = import_github(storage, from_json=from_json, limit=limit, fetch_readme=args.fetch_readme)
+        print(f"Imported GitHub stars: added={res['added']}, updated={res['updated']}, total={res['total']}")
+        return 0
+
+    if args.command == "import-douyin-json":
+        res = import_douyin_json(storage, Path(args.file))
+        print(f"Imported Douyin official JSON: added={res['added']}, updated={res['updated']}, total={res['total']}")
+        return 0
+
+    if args.command == "import-markdown":
+        res = import_markdown(storage, Path(args.file))
+        print(f"Imported Markdown: added={res['added']}, updated={res['updated']}, total={res['total']}")
+        return 0
+
+    if args.command == "import-inbox":
+        res = import_inbox(storage, Path(args.dir))
+        print(f"Imported Inbox directory: added={res['added']}, updated={res['updated']}, total={res['total']}")
+        return 0
+
+    if args.command == "radar-import-sqlite":
+        res = import_radar_from_sqlite(storage, Path(args.source))
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "radar-backfill-creators":
+        res = backfill_radar_creators_from_sqlite(
+            storage,
+            Path(args.source),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "radar-migrate-history":
+        res = migrate_radar_history(
+            storage,
+            Path(args.source),
+            radar_source_path=Path(args.radar_source) if args.radar_source else None,
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "process":
+        validated_pattern: str | None = None
+        if args.pattern is not None:
+            try:
+                validated_pattern = load_pattern(args.pattern, patterns_dir=config.patterns_dir).name
+            except ValueError as exc:
+                print(f"Error: {redact_error(exc)}", file=sys.stderr)
+                return 1
+        try:
+            limit = validate_limit(args.limit, default=20, minimum=1, maximum=200, field_name="--limit")
+        except ValueError as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 2
+        if args.item_id is not None:
+            try:
+                res = process_item(
+                    storage,
+                    args.item_id,
+                    provider_name=args.provider,
+                    pattern=validated_pattern,
+                    auto_distill=not args.no_auto_distill,
+                )
+            except (KeyError, ValueError) as exc:
+                print(f"Error: {redact_error(exc)}", file=sys.stderr)
+                return 1
+            status = (res.get("item") or {}).get("status", "unknown")
+            if not _is_ready_status(status) or res.get("error"):
+                print(
+                    f"Error: item #{args.item_id} finished with status={status}: {res.get('error') or 'incomplete processing'}",
+                    file=sys.stderr,
+                )
+                return 1
+            print(
+                f"Processed item #{args.item_id} via {res['provider']} "
+                f"(pattern={res['pattern']}, route={res['route']}, status={status})."
+            )
+            if res.get("skill"):
+                print(f"  Distilled SKILL.md -> {res['skill']['export_path']}")
+            return 0
+        else:
+            results = process_queue(
+                storage,
+                provider_name=args.provider,
+                limit=limit,
+                retry_failed=args.retry_failed,
+                pattern=validated_pattern,
+                auto_distill=not args.no_auto_distill,
+            )
+            counts = summarize_batch_results(results)
+            print(
+                f"Batch process complete: total={counts['total']}, "
+                f"succeeded={counts['succeeded']}, partial={counts['partial']}, failed={counts['failed']}."
+            )
+            if counts["partial"] > 0 or counts["failed"] > 0:
+                print(
+                    "Some items finished with partial or failed status; inspect `clipbrain queue` and retry with `--retry-failed`.",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0
+
+    if args.command == "distill":
+        export_dir = Path(args.export_dir) if args.export_dir else None
+        skill = distill_skill(storage, args.item_id, provider_name=args.provider, export_dir=export_dir)
+        print(f"Distilled skill '{skill['slug']}' -> {skill['export_path']}")
+        return 0
+
+    if args.command == "search":
+        try:
+            limit = validate_limit(args.limit, default=15, minimum=1, maximum=200, field_name="--limit")
+        except ValueError as exc:
+            print(f"Error: {redact_error(exc)}", file=sys.stderr)
+            return 2
+        items = storage.list_items(query=args.query, platform=args.platform, limit=limit)
+        skills = storage.list_skills(query=args.query, limit=limit)
+        if args.as_json:
+            print(json.dumps({"query": args.query, "items": items, "skills": skills}, ensure_ascii=False, indent=2))
+            return 0
+        print(f"Search results for '{args.query}' ({len(items)} stashes, {len(skills)} skills):")
+        for it in items:
+            skill_tag = " [⚡ Skill]" if it["has_skill"] else ""
+            print(f"  #{it['id']} [{it['platform']}] {it['title']}{skill_tag}")
+            print(f"      {it['url']}")
+        for sk in skills:
+            print(f"  ⚡ Skill: {sk['slug']} — {sk['description'][:90]}")
+            print(f"      {sk['export_path']}")
+        return 0
+
+    if args.command in ("serve", "try"):
+        conn_dir = None
+        base_path = ""
+        start_sync_scheduler = False
+        if args.command == "serve":
+            raw_base_path = args.base_path if args.base_path is not None else setting("BASE_PATH")
+            base_path = normalize_base_path(raw_base_path)
+            start_sync_scheduler = not bool(getattr(args, "no_auto_sync", False))
+            try:
+                conn_dir = resolve_connectors_dir()
+            except ConnectorSecurityError:
+                conn_dir = None
+        server = create_server(
+            storage,
+            host=args.host,
+            port=args.port,
+            provider_name=args.provider,
+            connectors_dir=conn_dir,
+            start_sync_scheduler=start_sync_scheduler,
+            base_path=base_path,
+        )
+        address, port = server.server_address[:2]
+        if address == "0.0.0.0":
+            address = "127.0.0.1"
+        url = f"http://{address}:{port}{base_path}/" if base_path else f"http://{address}:{port}"
+        print(f"clipbrain workbench listening on {url}")
+        if args.command == "serve" and not start_sync_scheduler:
+            print("Auto-sync scheduler: disabled (--no-auto-sync)")
+        print(f"Workspace: {config.data_dir}", flush=True)
+        try:
+            if (args.command == "try" and not args.no_open) or (args.command == "serve" and args.open):
+                try:
+                    webbrowser.open(url)
+                except (OSError, webbrowser.Error):
+                    print(f"Open {url} in your browser.", file=sys.stderr)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nShutting down clipbrain server.")
+        finally:
+            server.server_close()
+        return 0 if getattr(server, "sync_stop_clean", True) else 1
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

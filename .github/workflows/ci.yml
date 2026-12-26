@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  test-and-verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Check offline docs, script symbols and public Prompt catalog
+        run: python scripts/build_doc_index.py
+
+      - name: Run full unit test suite
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          ICLIP_REQUIRE_DOC_BROWSER: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+        run: python -W default -m unittest discover -s tests -v
+
+      - name: Install wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+
+      - name: Verify packaged CLI, UTF-8 output, and web assets outside repo
+        shell: python
+        run: |
+          import importlib.resources as r
+          import os
+          import json
+          import shutil
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          cli = shutil.which("clipbrain")
+          alias = shutil.which("favbrain")
+          assert cli and alias, "Both console scripts must be installed"
+
+          tmp_root = Path(tempfile.mkdtemp(prefix="clipbrain_ci_"))
+          checkout = Path.cwd()
+          try:
+              os.chdir(tmp_root)
+              os.environ["CLIPBRAIN_HOME"] = str(tmp_root / "isolated")
+              demo_dir = tmp_root / "demo-data"
+              ver = subprocess.run(
+                  [cli, "--version"],
+                  cwd=tmp_root,
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+                  check=True,
+              )
+              assert ver.stdout.strip() == "clipbrain 0.4.0", ver.stdout
+              assert subprocess.check_output([alias, "--version"], encoding="utf-8") == ver.stdout
+
+              subprocess.run(
+                  [cli, "--data-dir", str(demo_dir), "init", "--demo"],
+                  cwd=tmp_root,
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+                  check=True,
+              )
+              search_en = subprocess.run(
+                  [cli, "--data-dir", str(demo_dir), "search", "SQLite"],
+                  cwd=tmp_root,
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+                  check=True,
+              )
+              assert "SQLite" in search_en.stdout, f"Unexpected search output: {search_en.stdout!r}"
+
+              subprocess.run(
+                  [cli, "--data-dir", str(demo_dir), "init", "--demo", "--lang", "zh"],
+                  cwd=tmp_root, capture_output=True, check=True,
+              )
+              for term in ("小红书干货", "小红书", "干货", "工作流", "语音转写", "离线", "收藏夹"):
+                  result = subprocess.run(
+                      [cli, "--data-dir", str(demo_dir), "search", term, "--json"],
+                      cwd=tmp_root, capture_output=True, encoding="utf-8", check=True,
+                  )
+                  assert len(json.loads(result.stdout)["items"]) >= 1, f"No stash matched {term!r}"
+
+              cold_dir = tmp_root / "cold-start"
+              doctor = subprocess.run(
+                  [cli, "--data-dir", str(cold_dir), "doctor", "--json"],
+                  cwd=tmp_root, capture_output=True, encoding="utf-8", check=True,
+              )
+              assert json.loads(doctor.stdout)["database"]["writable"]
+              cold_mcp = subprocess.run(
+                  [cli, "--data-dir", str(cold_dir), "mcp"],
+                  input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n",
+                  cwd=tmp_root, capture_output=True, encoding="utf-8", check=True, timeout=15,
+              )
+              tools = json.loads(cold_mcp.stdout)["result"]["tools"]
+              assert "prepare_for_host" in {tool["name"] for tool in tools}
+              assert "add_stash" not in {tool["name"] for tool in tools}
+
+              for name in ("产品文档.md", "开发文档.md", "文档索引.json"):
+                  doc = r.files("favbrain").joinpath("docs", name)
+                  assert doc.read_bytes() == (checkout / "docs" / name).read_bytes(), name
+              assets = r.files("favbrain").joinpath("web")
+              for filename in ("index.html", "styles.css", "app.js"):
+                  assert assets.joinpath(filename).read_bytes(), filename
+              assert "ClipBrain" in assets.joinpath("index.html").read_text(encoding="utf-8")
+              print("OK: packaged CLI, bilingual search, doctor, cold MCP and web/index.html verified")
+          finally:
+              os.chdir(checkout)
+              shutil.rmtree(tmp_root, ignore_errors=True)
+
+      - name: Static legacy-name and privacy regression scan
+        shell: python
+        run: |
+          import subprocess
+          import sys
+
+          checks = [
+              ("Legacy project name residue", ["-i", "stash" + "2" + "skill"]),
+              ("Personal macOS absolute path", ["-F", "/" + "Users" + "/"]),
+              ("Secret placeholder residue", ["-F", "your-secret" + "-token"]),
+              ("Private platform or service", ["-iE", "|".join(["sc" + "ys", "生" + "财",
+                  "34" + "56", "zs" + "xq", "ag" + "y"])]),
+              ("Local model setup copy", ["-i", "ol" + "lama", "--", "README*", "docs", "skills",
+                                           "llms.txt", "favbrain/web", ".env.example"]),
+          ]
+          for label, args in checks:
+              proc = subprocess.run(
+                  ["git", "grep", "-Il", *args],
+                  capture_output=True,
+                  text=True,
+                  encoding="utf-8",
+                  errors="replace",
+                  check=False,
+              )
+              if proc.returncode == 0:
+                  print(f"::error::{label} detected:\n{proc.stdout}", file=sys.stderr)
+                  raise SystemExit(1)
+              if proc.returncode != 1:
+                  print(f"::error::git grep failed ({proc.returncode}): {proc.stderr}", file=sys.stderr)
+                  raise SystemExit(proc.returncode)
+          print("OK: static regression scan passed (0 hits)")

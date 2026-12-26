@@ -1,0 +1,35 @@
+{
+  "protocol_version": 1,
+  "id": "xiaohongshu-mcp-ro",
+  "name": "小红书",
+  "platform": "xiaohongshu",
+  "version": "1.1.0",
+  "description": "同步小红书收藏笔记（建议使用不发稿调研小号）",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "auth", "list_favorites", "fetch_detail"],
+  "auth_mode": "qr",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 3.2,
+    "max_interval_sec": 5.2,
+    "action_cooldown_sec": 45.0,
+    "daily_quota": 12,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 10800
+  },
+  "settings_schema": [
+    {
+      "key": "endpoint_port",
+      "label": "端口设置",
+      "type": "integer",
+      "default": 18060,
+      "min": 1024,
+      "max": 65535
+    }
+  ]
+}

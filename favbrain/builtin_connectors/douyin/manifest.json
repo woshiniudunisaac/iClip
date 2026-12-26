@@ -1,0 +1,26 @@
+{
+  "protocol_version": 1,
+  "id": "douyin-open-cli",
+  "name": "抖音",
+  "platform": "douyin",
+  "version": "1.1.0",
+  "description": "同步你的抖音收藏视频与口播文字（配合本地 douyin-open-cli）",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "auth", "list_favorites", "fetch_detail"],
+  "auth_mode": "cli",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 2.2,
+    "max_interval_sec": 3.8,
+    "action_cooldown_sec": 0.0,
+    "daily_quota": 200,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 900
+  },
+  "settings_schema": []
+}

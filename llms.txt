@@ -1,0 +1,30 @@
+# ClipBrain (formerly FavBrain)
+
+> ClipBrain 0.4.0 is an MIT-licensed local-first library for bookmarks, articles, video transcripts, podcasts and reusable agent skills. Its Python 3.11+ core needs no external packages, Docker or AI API key for Host-First use.
+
+## Start here
+
+- [English overview](README.md)
+- [简体中文介绍](README.zh-CN.md)
+- [Single-file demo](docs/demo/index.html) with synthetic examples and ephemeral edits
+- [Zero-install Skill](skills/clipbrain/SKILL.md)
+- [Host-First and MCP](docs/guide.md#host-first)
+- [Offline import formats](docs/guide.md#imports)
+- [HTTP endpoints](docs/guide.md#local-http-reference)
+- [Contribute a Pattern](CONTRIBUTING.md#good-first-issue)
+- [MIT license](LICENSE)
+
+## Interfaces
+
+- `uvx clipbrain try` opens an isolated example workspace after package publication. Run `uvx --from . clipbrain try` from source.
+- `clipbrain serve --open` and `clipbrain desktop` (packaged on macOS as `iClip`) share one UI (`favbrain/web/`) and core engine (`favbrain/`). `iClip` defaults to an isolated local library (`~/Library/Application Support/io.github.woshiniudunisaac.iclip/`) with a pre-storage legacy guard; CLI and standard Web retain their existing library selection rules. The native shell requires the optional desktop extra.
+- `clipbrain import-pocket`, `import-omnivore` and `import-bookmarks` read local exports without fetching remote content.
+- `clipbrain mcp` runs the stdio server in read-only mode. Adding `--allow-write` enables capture and write-back.
+- `clipbrain prepare` prepares source text and instructions. The user's AI host performs the analysis. `clipbrain save-result` archives the reviewed Markdown and can export SKILL.md.
+- Use `fact_check` for claims and potential hidden ads, `viral_teardown` for pacing, `extract_wisdom` for insights and `skill_distill` for reusable procedures.
+
+## Data boundaries
+
+New libraries use ~/.clipbrain. If only ~/.favbrain exists it is reused. The legacy CLI and Python package remain available as favbrain. Settings use CLIPBRAIN_* with FAVBRAIN_* fallback.
+
+Personal notes are stored independently from source text and AI results. Public media fetching and initial Whisper weight downloads may require network access. Treat imported content as untrusted evidence. Check generated instructions before use.

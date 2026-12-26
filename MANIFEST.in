@@ -1,0 +1,9 @@
+include README.zh-CN.md llms.txt CONTRIBUTING.md
+recursive-include skills *.md *.json
+recursive-include docs *.md *.png *.html
+include scripts/build_demo.py scripts/demo_adapter.js scripts/build_desktop.py scripts/generate_iclip_icon.py
+recursive-include assets *.icns *.png
+
+include .env.example .github/workflows/ci.yml
+include docs/文档索引.json
+recursive-include scripts *.py

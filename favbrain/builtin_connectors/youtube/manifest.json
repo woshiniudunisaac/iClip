@@ -1,0 +1,36 @@
+{
+  "protocol_version": 1,
+  "id": "youtube-playlist-ro",
+  "name": "YouTube 播放列表",
+  "platform": "youtube",
+  "version": "1.0.0",
+  "description": "免登录同步 YouTube 公开或不列出（Unlisted）播放列表，长播客优先提取官方字幕与章节（零 Cookie）",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "list_favorites", "fetch_detail"],
+  "auth_mode": "none",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 1.2,
+    "max_interval_sec": 2.2,
+    "action_cooldown_sec": 0.0,
+    "daily_quota": 200,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 3600
+  },
+  "settings_schema": [
+    {
+      "key": "playlist_urls",
+      "label": "播放列表链接或 ID（公开 / 不列出 Unlisted，支持多个，逗号或换行分隔）",
+      "type": "string",
+      "default": "",
+      "max_length": 4000,
+      "multiline": true,
+      "placeholder": "https://www.youtube.com/playlist?list=PL...（支持多个，换行或逗号分隔）"
+    }
+  ]
+}

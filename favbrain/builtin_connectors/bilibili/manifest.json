@@ -1,0 +1,26 @@
+{
+  "protocol_version": 1,
+  "id": "bilibili-public-cc",
+  "name": "B 站",
+  "platform": "bilibili",
+  "version": "1.1.0",
+  "description": "粘贴视频链接一键导入正文与 CC 字幕（免登录公开元数据）",
+  "read_only": true,
+  "entrypoint": "connector.py",
+  "interpreter": "python3",
+  "args": [],
+  "capabilities": ["health", "fetch_detail"],
+  "auth_mode": "none",
+  "requires_consent_ack": false,
+  "consent_label": "",
+  "rate_limit": {
+    "min_interval_sec": 1.2,
+    "max_interval_sec": 2.2,
+    "action_cooldown_sec": 0.0,
+    "daily_quota": 200,
+    "max_consecutive_errors": 3,
+    "pause_minutes": 30,
+    "default_poll_interval_sec": 3600
+  },
+  "settings_schema": []
+}

@@ -1,0 +1,8 @@
+{
+  "name": "clipbrain",
+  "version": "0.4.0",
+  "entry": "clipbrain/SKILL.md",
+  "references": ["clipbrain/references/quick-prompt-cn.md"],
+  "optional_cli": ["clipbrain", "favbrain"],
+  "license": "MIT"
+}
